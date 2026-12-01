@@ -130,15 +130,27 @@ async def discord_lifespan(mcp: MCPServer) -> AsyncIterator[DiscordContext]:
     if not token:
         raise ValueError("DISCORD_TOKEN environment variable is required")
 
+    pid = os.getpid()
     bot = create_discord_bot()
     ready_event = asyncio.Event()
 
     @bot.event
     async def on_ready() -> None:
         if bot.user:
-            logger.info(f"Logged in as {bot.user.name}")
+            logger.info(f"[pid {pid}] Logged in as {bot.user.name}")
         ready_event.set()
 
+    @bot.event
+    async def on_resumed() -> None:
+        logger.info(f"[pid {pid}] WebSocket session resumed")
+
+    @bot.event
+    async def on_disconnect() -> None:
+        # Only warn on unexpected drops; a clean shutdown sets is_closed() first.
+        if not bot.is_closed():
+            logger.warning(f"[pid {pid}] WebSocket disconnected unexpectedly")
+
+    logger.info(f"[pid {pid}] Starting Discord bot")
     bot_task = asyncio.create_task(bot.start(token))
 
     try:
@@ -147,6 +159,7 @@ async def discord_lifespan(mcp: MCPServer) -> AsyncIterator[DiscordContext]:
         except TimeoutError:
             if bot_task.done():
                 bot_task.result()
+            logger.error(f"[pid {pid}] Discord bot did not become ready within 30 seconds")
             raise RuntimeError("Discord bot did not become ready within 30 seconds")
 
         if bot_task.done():
