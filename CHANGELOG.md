@@ -7,6 +7,17 @@ and this project adheres to [Conventional Commits](https://www.conventionalcommi
 
 ## [Unreleased]
 
+### Added
+
+- Streamable HTTP transport (`--transport streamable-http --host --port --path`), serving one Discord bot to multiple MCP clients over a single gateway connection. stdio remains the default.
+- PID-tagged Discord connection lifecycle logging (`on_ready`, `on_resumed`, `on_disconnect`, bot start, 30s ready timeout) to diagnose gateway flapping from concurrent stdio sessions sharing one bot token.
+- OpenCode remote (streamable-http) client configuration example in the README.
+
+### Changed
+
+- Setup now uses mise to provide `uv` and Python 3.14 (pinned in `.python-version`); run `mise install` then `uv sync`.
+- README and AGENTS.md updated to document both stdio and streamable-http transports.
+
 ## [0.2.1] - 2026-09-02
 
 ### Fixed
