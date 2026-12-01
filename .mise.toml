@@ -1,4 +1,3 @@
-# Python version and uv package manager
+# uv package manager
 [tools]
-python = "3.14"
 uv = "latest"
