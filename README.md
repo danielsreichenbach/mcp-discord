@@ -168,6 +168,25 @@ On Python 3.13+, `uv sync` installs the `audioop-lts` compatibility package auto
 DISCORD_TOKEN=<your_bot_token> uv run mcp-discord
 ```
 
+### Running as a streamable-http server (multiple clients)
+
+The stdio transport spawns one server process per MCP client, and each process opens its own Discord gateway connection with the same bot token. Discord only allows one live gateway connection per bot token, so multiple concurrent stdio sessions disconnect each other.
+
+To serve several clients from a single bot, run one process over the streamable-http transport and point every client at that endpoint:
+
+```bash
+DISCORD_TOKEN=<your_bot_token> uv run mcp-discord --transport streamable-http --host 0.0.0.0 --port 8765
+```
+
+The MCP endpoint is served at `http://<host>:<port>/mcp`. Connect your MCP clients to that URL (transport type `http` / `streamable-http`). One process, one bot, many clients.
+
+| Option | Default | Description |
+| ------ | ------- | ----------- |
+| `--transport` | `stdio` | `stdio` or `streamable-http` |
+| `--host` | `127.0.0.1` | Bind host (streamable-http only) |
+| `--port` | `8000` | Bind port (streamable-http only) |
+| `--path` | `/mcp` | MCP endpoint path (streamable-http only) |
+
 ### MCP clients (mcp.json)
 
 Most MCP hosts — [pi](https://github.com/nicobailon/pi-mcp-adapter), Claude Code, Cursor, and others — read the standard `mcp.json` format. The entry runs the server with `uv`:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import datetime as dt
 import functools
 import json
@@ -665,6 +666,43 @@ async def get_user_info(user_id: str, ctx: Context) -> dict[str, Any]:
     return await resources.get_user_info(_get_bot(ctx).bot, user_id)
 
 
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse command-line arguments for the MCP server."""
+    parser = argparse.ArgumentParser(description="Discord MCP server")
+    parser.add_argument(
+        "--transport",
+        choices=["stdio", "streamable-http"],
+        default="stdio",
+        help="MCP transport to use (default: stdio)",
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Bind host for the streamable-http transport (default: 127.0.0.1)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8000,
+        help="Bind port for the streamable-http transport (default: 8000)",
+    )
+    parser.add_argument(
+        "--path",
+        default="/mcp",
+        help="MCP endpoint path for the streamable-http transport (default: /mcp)",
+    )
+    return parser.parse_args(argv)
+
+
 def main() -> None:
     """Run the MCP server."""
-    mcp.run()
+    args = _parse_args()
+    if args.transport == "stdio":
+        mcp.run()
+    else:
+        mcp.run(
+            transport="streamable-http",
+            host=args.host,
+            port=args.port,
+            streamable_http_path=args.path,
+        )
