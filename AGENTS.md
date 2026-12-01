@@ -4,12 +4,12 @@ Guidance for coding agents working in this repository. Follows the [agents.md](h
 
 ## Project Overview
 
-MCP server that exposes Discord bot operations as MCP tools. Clients connect via stdio transport, and the server proxies requests to the Discord API through `discord.py`.
+MCP server that exposes Discord bot operations as MCP tools. Clients connect via stdio or streamable-http transport, and the server proxies requests to the Discord API through `discord.py`.
 
 ## Setup Commands
 
 ```bash
-uv venv && source .venv/bin/activate
+mise install
 uv sync --dev
 ```
 
@@ -62,7 +62,7 @@ The server is split into four modules under `src/discord_mcp/`:
 1. `client.py` creates the `commands.Bot` with message_content, members, and guilds intents
 2. `client.py` defines the `discord_lifespan` context manager that starts the bot and yields a `DiscordContext`
 3. `server.py` creates an `MCPServer` with that lifespan and registers tools and resources
-4. `main()` runs `mcp.run()` (stdio transport); the bot lifecycle is handled by the lifespan
+4. `main()` runs `mcp.run()` (stdio or streamable-http, selected via `--transport`); the bot lifecycle is handled by the lifespan
 
 ### Adding a New Tool
 
@@ -145,7 +145,7 @@ Follow the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/
 ## Key Dependencies
 
 - `discord.py` (>=2.3.0) -- Discord API wrapper
-- `mcp[cli]` (>=2,<3) -- Model Context Protocol SDK (provides `MCPServer`, stdio transport, CLI tools)
+- `mcp[cli]` (>=2,<3) -- Model Context Protocol SDK (provides `MCPServer`, stdio and streamable-http transports, CLI tools)
 
 ## References
 

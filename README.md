@@ -1,6 +1,6 @@
 # Discord MCP Server
 
-A [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server that exposes Discord bot operations as tools. MCP hosts like [pi](https://github.com/nicobailon/pi-mcp-adapter) (via pi-mcp-adapter), Claude Desktop, and Claude Code connect via stdio transport, and the server proxies requests to the Discord API through `discord.py`.
+A [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server that exposes Discord bot operations as tools. MCP hosts like [pi](https://github.com/nicobailon/pi-mcp-adapter) (via pi-mcp-adapter), Claude Desktop, Claude Code, and OpenCode connect via stdio or streamable-http transport, and the server proxies requests to the Discord API through `discord.py`.
 
 This is a fork of [hanweg/mcp-discord](https://github.com/hanweg/mcp-discord), modified for personal use. It may diverge from upstream as features are added or changed to fit specific workflows.
 
@@ -83,8 +83,7 @@ This is a fork of [hanweg/mcp-discord](https://github.com/hanweg/mcp-discord), m
 
 ## Prerequisites
 
-- Python 3.12+
-- [uv](https://docs.astral.sh/uv/) package manager
+- [mise](https://mise.jdx.dev/) — provides `uv` and Python (pinned to 3.14 in `.python-version`)
 - A Discord bot token (see below)
 
 ### Creating the Discord bot
@@ -155,8 +154,11 @@ For messaging and reactions only:
 ```bash
 git clone https://github.com/danielsreichenbach/mcp-discord.git
 cd mcp-discord
+mise install
 uv sync
 ```
+
+`mise install` provides `uv` and Python 3.14 (from `.python-version`). `uv sync` creates the venv and installs dependencies.
 
 On Python 3.13+, `uv sync` installs the `audioop-lts` compatibility package automatically (discord.py declares it as a conditional dependency).
 
@@ -303,6 +305,24 @@ Add the server to your `crush.json`:
       ],
       "env": {
         "DISCORD_TOKEN": "$(echo $DISCORD_TOKEN)"
+      }
+    }
+  }
+}
+```
+
+### OpenCode (streamable-http)
+
+For multiple clients, run the server over streamable-http (see above) and point OpenCode at the endpoint instead of spawning a process. `oauth: false` is required because the server has no authentication.
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "discord": {
+        "type": "remote",
+        "url": "http://127.0.0.1:8765/mcp",
+        "oauth": false
       }
     }
   }
