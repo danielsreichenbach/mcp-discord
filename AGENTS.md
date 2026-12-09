@@ -49,12 +49,13 @@ Ruff (linter/formatter) and pyright (type checker) are configured in `pyproject.
 
 ## Architecture
 
-The server is split into four modules under `src/discord_mcp/`:
+The server is split into five modules under `src/discord_mcp/`:
 
 - `__init__.py` -- Package entry point. Defines `main()` which calls `server.main()`. Suppresses PyNaCl warning (voice features unused).
 - `client.py` -- Discord client setup. Creates the `commands.Bot` instance with required intents, reads `DISCORD_TOKEN` from environment.
-- `server.py` -- MCPServer (MCP SDK v2) with tool and resource registrations. Each tool is a function decorated with `@mcp.tool()` that calls a handler and returns the result. The server handles serialization.
+- `server.py` -- MCPServer (MCP SDK v2) with tool and resource registrations. Each tool is a function decorated with `@_tool`, which wraps `mcp.tool()` and converts handler errors to `ToolError`. The server handles serialization.
 - `handlers.py` -- Business logic. Pure async functions that take a `commands.Bot` and parameters, call `discord.py` APIs, and return dicts. No MCP dependency.
+- `permissions.py` -- Permission bit names and preset profiles. Bit values come from `discord.Permissions`, not hardcoded constants.
 - `resources.py` -- Read-only MCP resources (server info, channels, members, messages, roles, user info).
 
 ### Runtime Flow
@@ -67,7 +68,7 @@ The server is split into four modules under `src/discord_mcp/`:
 ### Adding a New Tool
 
 1. Add a handler function in `handlers.py` that takes `client: commands.Bot` and typed parameters, returns a dict
-2. Add a `@mcp.tool()` decorated function in `server.py` that calls the handler and returns the result directly (dict or list)
+2. Add a `@_tool` decorated function in `server.py` that calls the handler and returns the result directly (dict or list)
 3. Add unit tests in `tests/unit/` using mocked `discord.py` objects
 
 ### Test Structure
@@ -90,7 +91,8 @@ tests/
     ├── test_messages.py
     ├── test_moderation.py
     ├── test_resources.py
-    └── test_roles.py
+    ├── test_roles.py
+    └── test_server.py   # Argument parsing and transport selection
 ```
 
 ## Environment

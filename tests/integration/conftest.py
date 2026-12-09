@@ -34,12 +34,6 @@ def get_test_role_id() -> str | None:
     return os.getenv("TEST_ROLE_ID")
 
 
-def skip_if_no_token() -> None:
-    """Skip test if DISCORD_TOKEN is not set."""
-    if not os.getenv("DISCORD_TOKEN"):
-        pytest.skip("DISCORD_TOKEN not set")
-
-
 @pytest_asyncio.fixture
 async def discord_bot() -> AsyncGenerator[commands.Bot, None]:
     """Create and start a Discord bot for testing.

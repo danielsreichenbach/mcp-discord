@@ -28,7 +28,8 @@ def create_discord_bot() -> commands.Bot:
     intents = discord.Intents.default()
     intents.message_content = True
     intents.members = True
-    return commands.Bot(command_prefix="!", intents=intents)
+    # The server registers no prefixed commands; prefixes are required by Bot.
+    return commands.Bot(command_prefix=commands.when_mentioned, intents=intents)
 
 
 def parse_id(value: str, name: str) -> int:
@@ -121,7 +122,7 @@ class DiscordContext:
 
 
 @asynccontextmanager
-async def discord_lifespan(mcp: MCPServer) -> AsyncIterator[DiscordContext]:
+async def discord_lifespan(_server: MCPServer) -> AsyncIterator[DiscordContext]:
     """Lifespan context manager for Discord bot lifecycle."""
     import asyncio
     import os

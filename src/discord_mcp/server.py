@@ -9,12 +9,13 @@ import json
 import logging
 from typing import Any, cast
 
+import discord
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from . import __version__, handlers, resources
 from .client import DiscordContext, configure_windows_stdout_encoding, discord_lifespan
-from .handlers import _SENTINEL, ChannelPosition, RolePosition
+from .handlers import UNSET, ChannelPosition, RolePosition
 
 configure_windows_stdout_encoding()
 
@@ -38,6 +39,9 @@ def _tool(fn):
     (missing permissions), and RuntimeError (Discord API errors). Converting
     all three to ToolError lets MCP clients see the descriptive message
     instead of a generic "Error executing tool".
+
+    ``discord.HTTPException`` is a safety net for handlers that do not map
+    Discord errors themselves. It also covers ``NotFound`` and ``Forbidden``.
     """
 
     @functools.wraps(fn)
@@ -46,6 +50,8 @@ def _tool(fn):
             return await fn(*args, **kwargs)
         except (ValueError, PermissionError, RuntimeError) as exc:
             raise ToolError(str(exc)) from exc
+        except discord.HTTPException as exc:
+            raise ToolError(f"Discord API error: {exc}") from exc
 
     return mcp.tool()(_guarded)
 
@@ -153,7 +159,7 @@ async def moderate_message(
 
 
 # ============================================================================
-# Member Moderation Tools (Phase 1A)
+# Member Moderation Tools
 # ============================================================================
 
 
@@ -218,7 +224,7 @@ async def edit_member(
 
     Omit a field (or pass null) to leave it unchanged. Pass an empty string
     for nick to clear the nickname; use remove_timeout to clear a timeout."""
-    timeout_until: str | None | object = _SENTINEL
+    timeout_until: str | None | object = UNSET
     if timeout_minutes is not None:
         timeout_until = (dt.datetime.now(dt.UTC) + dt.timedelta(minutes=timeout_minutes)).isoformat()
 
@@ -226,7 +232,7 @@ async def edit_member(
         _get_bot(ctx).bot,
         server_id,
         user_id,
-        nick=nick if nick is not None else _SENTINEL,
+        nick=nick if nick is not None else UNSET,
         timeout_until=timeout_until,
         mute=mute,
         deafen=deafen,
@@ -246,7 +252,7 @@ async def remove_timeout(
 
 
 # ============================================================================
-# Role Management Tools (Phase 1B)
+# Role Management Tools
 # ============================================================================
 
 
@@ -326,7 +332,7 @@ async def reorder_roles(
 
 
 # ============================================================================
-# Channel Management Tools (Phase 1C)
+# Channel Management Tools
 # ============================================================================
 
 
@@ -405,7 +411,7 @@ async def reorder_channels(
 
 
 # ============================================================================
-# Invite Management Tools (Phase 1D)
+# Invite Management Tools
 # ============================================================================
 
 
@@ -442,7 +448,7 @@ async def delete_invite(invite_code: str, ctx: Context, reason: str | None = Non
 
 
 # ============================================================================
-# Message Management Tools (Phase 1D continued)
+# Message Management Tools
 # ============================================================================
 
 
@@ -507,7 +513,7 @@ async def list_pinned_messages(channel_id: str, ctx: Context) -> list[dict[str, 
 
 
 # ============================================================================
-# Audit Log Tools (Phase 1G)
+# Audit Log Tools
 # ============================================================================
 
 
@@ -530,7 +536,7 @@ async def get_audit_log(
 
 
 # ============================================================================
-# Emoji Management Tools (Phase 1H)
+# Emoji Management Tools
 # ============================================================================
 
 

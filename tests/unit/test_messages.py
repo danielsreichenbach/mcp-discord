@@ -38,7 +38,7 @@ class TestEditMessage:
         mock_bot.fetch_channel = AsyncMock(return_value=mock_text_channel)
         mock_text_channel.fetch_message = AsyncMock(side_effect=discord.NotFound(MagicMock(), "Message not found"))
 
-        with pytest.raises(ValueError, match="Message.*not found"):
+        with pytest.raises(ValueError, match="not found"):
             await handlers.edit_message(mock_bot, str(mock_text_channel.id), "999999999999999999", "content")
 
     @pytest.mark.asyncio
@@ -78,7 +78,7 @@ class TestDeleteMessage:
         mock_bot.fetch_channel = AsyncMock(return_value=mock_text_channel)
         mock_text_channel.fetch_message = AsyncMock(side_effect=discord.NotFound(MagicMock(), "Message not found"))
 
-        with pytest.raises(ValueError, match="Message.*not found"):
+        with pytest.raises(ValueError, match="not found"):
             await handlers.delete_message(mock_bot, str(mock_text_channel.id), "999999999999999999")
 
 
@@ -89,23 +89,18 @@ class TestBulkDeleteMessages:
     async def test_bulk_delete_messages_success(self, mock_bot, mock_text_channel):
         """Test bulk deleting messages."""
         mock_bot.fetch_channel = AsyncMock(return_value=mock_text_channel)
-
-        messages = []
-        for i in range(5):
-            msg = MagicMock(spec=discord.Message)
-            msg.id = 1000 + i
-            messages.append(msg)
-
-        # Each individual fetch returns the corresponding message
-        mock_text_channel.fetch_message = AsyncMock(side_effect=messages)
         mock_text_channel.delete_messages = AsyncMock()
 
+        message_ids = [str(1000 + i) for i in range(5)]
         result = await handlers.bulk_delete_messages(
-            mock_bot, str(mock_text_channel.id), [str(msg.id) for msg in messages], reason="Bulk delete test"
+            mock_bot, str(mock_text_channel.id), message_ids, reason="Bulk delete test"
         )
 
         assert result["deleted_count"] == 5
         assert result["channel_id"] == str(mock_text_channel.id)
+        deleted_refs = mock_text_channel.delete_messages.call_args.args[0]
+        assert [ref.id for ref in deleted_refs] == [int(mid) for mid in message_ids]
+        assert mock_text_channel.fetch_message.call_count == 0
 
     @pytest.mark.asyncio
     async def test_bulk_delete_messages_too_few(self, mock_bot, mock_text_channel):

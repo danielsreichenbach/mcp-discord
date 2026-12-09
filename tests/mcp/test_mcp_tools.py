@@ -339,6 +339,20 @@ class TestErrorHandling:
         assert result.is_error
 
     @pytest.mark.asyncio
+    async def test_unmapped_discord_error_returns_error(self, mcp_session):
+        """Handlers without their own mapping are covered by the _tool safety net."""
+        session, mock_bot = mcp_session
+        mock_bot.fetch_channel = AsyncMock(side_effect=discord.NotFound(MagicMock(), "Unknown Channel"))
+
+        result = await session.call_tool(
+            "send_message",
+            {"channel_id": "555555555555555555", "content": "test"},
+        )
+
+        assert result.is_error
+        assert "Discord API error" in result.content[0].text
+
+    @pytest.mark.asyncio
     async def test_missing_required_arg_returns_error(self, mcp_session):
         session, _ = mcp_session
 

@@ -28,7 +28,7 @@ This is a fork of [hanweg/mcp-discord](https://github.com/hanweg/mcp-discord), m
 - `add_reaction` -- Add a reaction to a message
 - `add_multiple_reactions` -- Add multiple reactions to a message
 - `remove_reaction` -- Remove a reaction from a message
-- `moderate_message` -- Delete messages and timeout users
+- `moderate_message` -- Delete one message and optionally time out its author
 
 ### Channel Management
 
@@ -105,7 +105,7 @@ Permission names match the Discord Developer Portal (OAuth2 > URL Generator > Bo
 
 | Permission | Tools That Require It |
 | ------------ | ---------------------- |
-| **View Channels** | All read operations (`list_servers`, `get_server_info`, `get_channels`, `list_members`, `list_roles`, `get_user_info`) |
+| **View Channels** | `get_channels`, `read_messages`, `list_threads` |
 | **View Audit Log** | `get_audit_log` |
 | **Manage Server** | `list_server_invites` |
 | **Manage Roles** | `add_role`, `remove_role`, `create_role`, `edit_role`, `delete_role`, `reorder_roles` |
@@ -158,7 +158,7 @@ mise install
 uv sync
 ```
 
-`mise install` provides `uv` and Python 3.14 (from `.python-version`). `uv sync` creates the venv and installs dependencies.
+`mise install` provides `uv` and Python 3.14 for development (from `.python-version`). `uv sync` creates the venv and installs dependencies. The package itself requires Python 3.12 or newer.
 
 On Python 3.13+, `uv sync` installs the `audioop-lts` compatibility package automatically (discord.py declares it as a conditional dependency).
 

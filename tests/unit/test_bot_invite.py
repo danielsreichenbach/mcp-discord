@@ -7,7 +7,7 @@ import pytest
 from discord.ext import commands
 
 from discord_mcp import handlers, resources
-from discord_mcp.handlers import PERMISSION_PRESETS, _describe_permissions
+from discord_mcp.permissions import PERMISSION_PRESETS, describe_permissions
 
 # ---------------------------------------------------------------------------
 # generate_invite_url
@@ -105,25 +105,46 @@ class TestGenerateInviteUrl:
 
 
 # ---------------------------------------------------------------------------
-# _describe_permissions helper
+# describe_permissions helper and presets
 # ---------------------------------------------------------------------------
 
 
 class TestDescribePermissions:
-    """Tests for the _describe_permissions helper."""
+    """Tests for the describe_permissions helper."""
 
     def test_known_bits(self):
-        names = _describe_permissions(0x00000400 | 0x00010000)
+        read_only = discord.Permissions.view_channel.flag | discord.Permissions.read_message_history.flag
+        names = describe_permissions(read_only)
         assert "View Channels" in names
         assert "Read Message History" in names
         assert len(names) == 2
 
     def test_zero_returns_empty(self):
-        assert _describe_permissions(0) == []
+        assert describe_permissions(0) == []
 
     def test_administrator(self):
-        names = _describe_permissions(0x00000008)
+        names = describe_permissions(discord.Permissions.administrator.flag)
         assert names == ["Administrator"]
+
+    def test_moderate_members_label(self):
+        names = describe_permissions(discord.Permissions.moderate_members.flag)
+        assert names == ["Moderate Members"]
+
+
+class TestPermissionPresets:
+    """Presets must use the same bits Discord defines."""
+
+    def test_moderate_preset_allows_timeouts(self):
+        assert discord.Permissions(PERMISSION_PRESETS["moderate"]).moderate_members
+
+    def test_full_preset_includes_management(self):
+        perms = discord.Permissions(PERMISSION_PRESETS["full"])
+        assert perms.manage_roles
+        assert perms.manage_nicknames
+        assert perms.moderate_members
+        assert perms.pin_messages
+        assert not perms.create_events
+        assert not perms.change_nickname
 
 
 # ---------------------------------------------------------------------------

@@ -204,6 +204,30 @@ class TestReorderChannels:
         assert result["reordered"] is True
         assert len(result["channels"]) == 2
 
+    @pytest.mark.asyncio
+    async def test_reorder_channels_invalid_parent_raises(self, mock_bot, mock_guild):
+        """A parent_id that is not a category must fail, not be ignored."""
+        mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
+
+        channel = MagicMock(spec=discord.TextChannel)
+        channel.id = 111111111111111111
+        channel.name = "channel-1"
+        channel.edit = AsyncMock()
+
+        not_a_category = MagicMock(spec=discord.TextChannel)
+        not_a_category.id = 222222222222222222
+
+        mock_bot.fetch_channel = AsyncMock(side_effect=[channel, not_a_category])
+
+        with pytest.raises(ValueError, match="not a category channel"):
+            await handlers.reorder_channels(
+                mock_bot,
+                str(mock_guild.id),
+                [{"id": str(channel.id), "position": 1, "parent_id": str(not_a_category.id)}],
+            )
+
+        channel.edit.assert_not_called()
+
 
 class TestListThreads:
     """Tests for list_threads handler."""
@@ -248,7 +272,9 @@ class TestListThreads:
         archived_thread = self._make_thread(1002, "old-thread", archived=True)
         mock_text_channel.threads = [active_thread]
 
-        async def mock_archived_threads():
+        async def mock_archived_threads(*, private=False):
+            if private:
+                return
             yield archived_thread
 
         mock_text_channel.archived_threads = MagicMock(side_effect=mock_archived_threads)
@@ -315,7 +341,7 @@ class TestListThreads:
         mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
         mock_bot.fetch_channel = AsyncMock(return_value=mock_voice_channel)
 
-        with pytest.raises(ValueError, match="not a text channel"):
+        with pytest.raises(ValueError, match="not a text or forum channel"):
             await handlers.list_threads(mock_bot, str(mock_guild.id), channel_id=str(mock_voice_channel.id))
 
     @pytest.mark.asyncio

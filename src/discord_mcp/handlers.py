@@ -16,8 +16,9 @@ import discord
 from discord.ext import commands
 
 from .client import fetch_guild_channels_raw, fetch_role, parse_id, require_guild_channel, require_text_channel
+from .permissions import PERMISSION_PRESETS, describe_permissions
 
-_SENTINEL = object()
+UNSET = object()
 """Sentinel value used to distinguish 'not provided' from None."""
 
 
@@ -146,7 +147,7 @@ async def moderate_message(
 
 
 # ============================================================================
-# Member Moderation Tools (Phase 1A)
+# Member Moderation Tools
 # ============================================================================
 
 
@@ -221,31 +222,36 @@ async def ban_member(
     if delete_message_days < 0 or delete_message_days > 7:
         raise ValueError("delete_message_days must be between 0 and 7")
 
+    user_id_int = parse_id(user_id, "user_id")
+
     try:
         guild = await client.fetch_guild(parse_id(server_id, "server_id"))
-
-        try:
-            user = await guild.fetch_member(parse_id(user_id, "user_id"))
-        except discord.NotFound:
-            # User not in guild, fetch user object instead
-            user = await client.fetch_user(parse_id(user_id, "user_id"))
-
-        await guild.ban(user, reason=reason, delete_message_days=delete_message_days)
-
-        return {
-            "banned": True,
-            "user_id": str(user.id),
-            "user_name": user.name,
-            "reason": reason,
-            "messages_deleted_days": delete_message_days,
-        }
-
     except discord.NotFound as e:
         raise ValueError(f"Server {server_id} not found") from e
+
+    try:
+        try:
+            user = await guild.fetch_member(user_id_int)
+        except discord.NotFound:
+            # User not in guild, fetch user object instead
+            user = await client.fetch_user(user_id_int)
+    except discord.NotFound as e:
+        raise ValueError(f"User {user_id} not found") from e
+
+    try:
+        await guild.ban(user, reason=reason, delete_message_days=delete_message_days)
     except discord.Forbidden as e:
         raise PermissionError(f"Missing permissions to ban user: {e}") from e
     except discord.HTTPException as e:
         raise RuntimeError(f"Discord API error: {e}") from e
+
+    return {
+        "banned": True,
+        "user_id": str(user.id),
+        "user_name": user.name,
+        "reason": reason,
+        "messages_deleted_days": delete_message_days,
+    }
 
 
 async def unban_member(
@@ -269,25 +275,32 @@ async def unban_member(
         ValueError: If server not found or user not banned
         PermissionError: If bot lacks permissions
     """
+    user_id_int = parse_id(user_id, "user_id")
+
     try:
         guild = await client.fetch_guild(parse_id(server_id, "server_id"))
-
-        user = await client.fetch_user(parse_id(user_id, "user_id"))
-
-        await guild.unban(user, reason=reason)
-
-        return {
-            "unbanned": True,
-            "user_id": str(user.id),
-            "reason": reason,
-        }
-
     except discord.NotFound as e:
-        raise ValueError(f"User {user_id} is not banned or not found") from e
+        raise ValueError(f"Server {server_id} not found") from e
+
+    try:
+        user = await client.fetch_user(user_id_int)
+    except discord.NotFound as e:
+        raise ValueError(f"User {user_id} not found") from e
+
+    try:
+        await guild.unban(user, reason=reason)
+    except discord.NotFound as e:
+        raise ValueError(f"User {user_id} is not banned") from e
     except discord.Forbidden as e:
         raise PermissionError(f"Missing permissions to unban user: {e}") from e
     except discord.HTTPException as e:
         raise RuntimeError(f"Discord API error: {e}") from e
+
+    return {
+        "unbanned": True,
+        "user_id": str(user.id),
+        "reason": reason,
+    }
 
 
 async def list_bans(
@@ -334,8 +347,8 @@ async def edit_member(
     client: commands.Bot,
     server_id: str,
     user_id: str,
-    nick: str | None | object = _SENTINEL,
-    timeout_until: str | None | object = _SENTINEL,
+    nick: str | None | object = UNSET,
+    timeout_until: str | None | object = UNSET,
     mute: bool | None = None,
     deafen: bool | None = None,
     reason: str | None = None,
@@ -346,8 +359,8 @@ async def edit_member(
         client: Discord bot client
         server_id: Guild/server ID
         user_id: User ID to modify
-        nick: New nickname (None to clear, _SENTINEL to not change)
-        timeout_until: ISO datetime for timeout end (None to remove, _SENTINEL to not change)
+        nick: New nickname (None to clear, UNSET to not change)
+        timeout_until: ISO datetime for timeout end (None to remove, UNSET to not change)
         mute: Voice mute state (None to not change)
         deafen: Voice deafen state (None to not change)
         reason: Optional reason (shown in audit log)
@@ -368,16 +381,17 @@ async def edit_member(
         edit_kwargs: dict[str, Any] = {"reason": reason}
 
         # Handle nickname changes
-        if nick is not _SENTINEL:
+        if nick is not UNSET:
             edit_kwargs["nick"] = nick
             changes.append("nick")
 
         # Handle timeout changes
-        if timeout_until is not _SENTINEL:
+        if timeout_until is not UNSET:
             if timeout_until is None:
                 edit_kwargs["timeout"] = None
             else:
-                assert isinstance(timeout_until, str)
+                if not isinstance(timeout_until, str):
+                    raise ValueError("timeout_until must be an ISO datetime string or None")
                 try:
                     timeout_dt = datetime.fromisoformat(timeout_until.replace("Z", "+00:00"))
                     if timeout_dt.tzinfo is None:
@@ -457,7 +471,7 @@ async def remove_timeout(
 
 
 # ============================================================================
-# Role Management Tools (Phase 1B)
+# Role Management Tools
 # ============================================================================
 
 
@@ -717,7 +731,7 @@ async def reorder_roles(
 
 
 # ============================================================================
-# Channel Management Tools (Phase 1C)
+# Channel Management Tools
 # ============================================================================
 
 
@@ -967,8 +981,9 @@ async def reorder_channels(
             edit_kwargs: dict[str, Any] = {"position": position, "reason": reason}
             if parent_id is not None:
                 category = await client.fetch_channel(parse_id(str(parent_id), "parent_id"))
-                if isinstance(category, discord.CategoryChannel):
-                    edit_kwargs["category"] = category
+                if not isinstance(category, discord.CategoryChannel):
+                    raise ValueError(f"Channel {parent_id} is not a category channel")
+                edit_kwargs["category"] = category
 
             await channel.edit(**edit_kwargs)
             updated.append(
@@ -993,7 +1008,7 @@ async def reorder_channels(
 
 
 # ============================================================================
-# Invite Management Tools (Phase 1D)
+# Invite Management Tools
 # ============================================================================
 
 
@@ -1208,7 +1223,7 @@ async def delete_invite(
 
 
 # ============================================================================
-# Message Management Tools (Phase 1D continued)
+# Message Management Tools
 # ============================================================================
 
 
@@ -1248,7 +1263,7 @@ async def edit_message(
         }
 
     except discord.NotFound as e:
-        raise ValueError(f"Message {message_id} not found") from e
+        raise ValueError("Channel or message not found") from e
     except discord.Forbidden as e:
         raise PermissionError(f"Missing permissions to edit message: {e}") from e
     except discord.HTTPException as e:
@@ -1289,7 +1304,7 @@ async def delete_message(
         }
 
     except discord.NotFound as e:
-        raise ValueError(f"Message {message_id} not found") from e
+        raise ValueError("Channel or message not found") from e
     except discord.Forbidden as e:
         raise PermissionError(f"Missing permissions to delete message: {e}") from e
     except discord.HTTPException as e:
@@ -1330,16 +1345,11 @@ async def bulk_delete_messages(
 
         text_channel = require_text_channel(channel, channel_id)
 
-        # Fetch each message individually
-        messages: list[discord.Message] = []
-        for mid in message_ids:
-            msg = await text_channel.fetch_message(parse_id(mid, "message_id"))
-            messages.append(msg)
-
-        await text_channel.delete_messages(messages, reason=reason)
+        message_refs = [discord.Object(id=parse_id(mid, "message_id")) for mid in message_ids]
+        await text_channel.delete_messages(message_refs, reason=reason)
 
         return {
-            "deleted_count": len(messages),
+            "deleted_count": len(message_refs),
             "channel_id": str(channel.id),
         }
 
@@ -1387,7 +1397,7 @@ async def pin_message(
         }
 
     except discord.NotFound as e:
-        raise ValueError(f"Message {message_id} not found") from e
+        raise ValueError("Channel or message not found") from e
     except discord.Forbidden as e:
         raise PermissionError(f"Missing permissions to pin message: {e}") from e
     except discord.HTTPException as e:
@@ -1430,7 +1440,7 @@ async def unpin_message(
         }
 
     except discord.NotFound as e:
-        raise ValueError(f"Message {message_id} not found") from e
+        raise ValueError("Channel or message not found") from e
     except discord.Forbidden as e:
         raise PermissionError(f"Missing permissions to unpin message: {e}") from e
     except discord.HTTPException as e:
@@ -1481,7 +1491,7 @@ async def list_pinned_messages(
 
 
 # ============================================================================
-# Audit Log Tools (Phase 1G)
+# Audit Log Tools
 # ============================================================================
 
 
@@ -1592,18 +1602,18 @@ async def get_audit_log(
             action_value = entry.action.value
             action_name = AUDIT_LOG_ACTION_NAMES.get(action_value, f"UNKNOWN_{action_value}")
 
-            # Build changes from before/after diffs
-            change_list: list[dict[str, str | None]] = []
-            if entry.before and entry.after:
-                for attr, old_val in entry.before:
-                    new_val = getattr(entry.after, attr, None)
-                    change_list.append(
-                        {
-                            "key": attr,
-                            "old": str(old_val) if old_val is not None else None,
-                            "new": str(new_val) if new_val is not None else None,
-                        }
-                    )
+            # Build changes from before/after diffs. Deletions only carry
+            # ``before`` and creations only carry ``after``.
+            before_values = dict(entry.before) if entry.before is not None else {}
+            after_values = dict(entry.after) if entry.after is not None else {}
+            change_list: list[dict[str, str | None]] = [
+                {
+                    "key": attr,
+                    "old": str(before_values[attr]) if before_values.get(attr) is not None else None,
+                    "new": str(after_values[attr]) if after_values.get(attr) is not None else None,
+                }
+                for attr in sorted(set(before_values) | set(after_values))
+            ]
 
             target_id = None
             if entry.target is not None:
@@ -1637,7 +1647,7 @@ async def get_audit_log(
 
 
 # ============================================================================
-# Emoji Management Tools (Phase 1H)
+# Emoji Management Tools
 # ============================================================================
 
 
@@ -1744,9 +1754,11 @@ async def create_emoji(
         if roles:
             guild_roles = await guild.fetch_roles()
             for role_id in roles:
-                role = discord.utils.get(guild_roles, id=parse_id(role_id, "role_id"))
-                if role:
-                    role_objects.append(role)
+                parsed_role_id = parse_id(role_id, "role_id")
+                role = discord.utils.get(guild_roles, id=parsed_role_id)
+                if role is None:
+                    raise ValueError(f"Role {role_id} not found in guild")
+                role_objects.append(role)
 
         # Convert base64 data URI to bytes
         image_bytes: bytes
@@ -1832,6 +1844,9 @@ async def list_threads(
 ) -> dict[str, Any]:
     """List active (and optionally archived) threads in a server or channel.
 
+    Scans text, announcement, forum, and media channels. Archived threads
+    include private threads for text channels.
+
     Args:
         client: Discord bot client
         server_id: Guild/server ID
@@ -1845,37 +1860,49 @@ async def list_threads(
         ValueError: If server or channel not found
         PermissionError: If bot lacks permissions
     """
+    thread_parent_types = (discord.TextChannel, discord.ForumChannel)
     try:
         guild = await client.fetch_guild(parse_id(server_id, "server_id"))
 
-        channels_to_scan: list[discord.TextChannel] = []
+        channels_to_scan: list[discord.TextChannel | discord.ForumChannel] = []
 
         if channel_id is not None:
             ch = await client.fetch_channel(parse_id(channel_id, "channel_id"))
-            if not isinstance(ch, discord.TextChannel):
-                raise ValueError(f"Channel {channel_id} is not a text channel")
+            if not isinstance(ch, thread_parent_types):
+                raise ValueError(f"Channel {channel_id} is not a text or forum channel")
             channels_to_scan.append(ch)
         else:
             # Use the raw channel list to avoid InvalidData on unknown
             # channel types (e.g. type 20 'server-hub'), then fetch each
-            # text channel individually.
+            # thread-capable channel individually.
             raw_channels = await fetch_guild_channels_raw(client, guild.id)
             for c in raw_channels:
-                if c["type"] != "text":
+                if c["type"] not in ("text", "news", "forum", "media"):
                     continue
                 ch = await client.fetch_channel(int(c["id"]))
-                if isinstance(ch, discord.TextChannel):
+                if isinstance(ch, thread_parent_types):
                     channels_to_scan.append(ch)
+
         threads: list[dict[str, Any]] = []
+        seen: set[int] = set()
+
+        def add(thread: discord.Thread, parent: discord.TextChannel | discord.ForumChannel) -> None:
+            if thread.id in seen:
+                return
+            seen.add(thread.id)
+            threads.append(_thread_to_dict(thread, parent))
 
         for ch in channels_to_scan:
             # Active threads are available on the channel object
             for thread in ch.threads:
-                threads.append(_thread_to_dict(thread, ch))
+                add(thread, ch)
 
             if include_archived:
                 async for thread in ch.archived_threads():
-                    threads.append(_thread_to_dict(thread, ch))
+                    add(thread, ch)
+                if isinstance(ch, discord.TextChannel):
+                    async for thread in ch.archived_threads(private=True):
+                        add(thread, ch)
 
         return {"threads": threads, "count": len(threads)}
 
@@ -1887,7 +1914,7 @@ async def list_threads(
         raise RuntimeError(f"Discord API error: {e}") from e
 
 
-def _thread_to_dict(thread: discord.Thread, parent: discord.TextChannel) -> dict[str, Any]:
+def _thread_to_dict(thread: discord.Thread, parent: discord.TextChannel | discord.ForumChannel) -> dict[str, Any]:
     """Convert a Thread object to a serializable dict."""
     return {
         "id": str(thread.id),
@@ -1899,79 +1926,6 @@ def _thread_to_dict(thread: discord.Thread, parent: discord.TextChannel) -> dict
         "member_count": thread.member_count,
         "created_at": thread.created_at.isoformat() if thread.created_at else None,
     }
-
-
-# ============================================================================
-# Bot Invite & Permission Utilities
-# ============================================================================
-
-_PERMISSION_FLAGS: list[tuple[int, str]] = [
-    (0x00000001, "Create Instant Invite"),
-    (0x00000002, "Kick Members"),
-    (0x00000004, "Ban Members"),
-    (0x00000008, "Administrator"),
-    (0x00000010, "Manage Channels"),
-    (0x00000020, "Manage Server"),
-    (0x00000040, "Add Reactions"),
-    (0x00000080, "View Audit Log"),
-    (0x00000400, "View Channels"),
-    (0x00000800, "Send Messages"),
-    (0x00002000, "Manage Messages"),
-    (0x00004000, "Embed Links"),
-    (0x00008000, "Attach Files"),
-    (0x00010000, "Read Message History"),
-    (0x00020000, "Mention Everyone"),
-    (0x00040000, "Use External Emojis"),
-    (0x00100000, "Connect"),
-    (0x00200000, "Speak"),
-    (0x00400000, "Mute Members"),
-    (0x00800000, "Deafen Members"),
-    (0x01000000, "Move Members"),
-    (0x04000000, "Manage Nicknames"),
-    (0x08000000, "Manage Roles"),
-    (0x10000000, "Manage Webhooks"),
-    (0x40000000, "Manage Expressions"),
-    (0x0000100000000000, "Moderate Members"),
-]
-
-PERMISSION_PRESETS: dict[str, int] = {
-    "read_only": 0x00000400 | 0x00010000,  # View Channels + Read Message History = 66560
-    "moderate": (
-        0x00000400  # View Channels
-        | 0x00010000  # Read Message History
-        | 0x00002000  # Manage Messages
-        | 0x00000002  # Kick Members
-        | 0x00000004  # Ban Members
-    ),
-    "full": (
-        0x00000400  # View Channels
-        | 0x00010000  # Read Message History
-        | 0x00000800  # Send Messages
-        | 0x00002000  # Manage Messages
-        | 0x00000040  # Add Reactions
-        | 0x00000080  # View Audit Log
-        | 0x00000020  # Manage Server
-        | 0x08000000  # Manage Roles
-        | 0x00000010  # Manage Channels
-        | 0x00000002  # Kick Members
-        | 0x00000004  # Ban Members
-        | 0x00000001  # Create Instant Invite
-        | 0x04000000  # Manage Nicknames
-        | 0x40000000  # Manage Expressions
-        | 0x0000100000000000  # Moderate Members
-        | 0x00004000  # Embed Links
-        | 0x00008000  # Attach Files
-    ),
-}
-
-
-def _describe_permissions(value: int) -> list[str]:
-    """Return human-readable names for each set permission bit."""
-    names: list[str] = []
-    for bit, name in _PERMISSION_FLAGS:
-        if value & bit:
-            names.append(name)
-    return names
 
 
 async def generate_invite_url(
@@ -2012,6 +1966,6 @@ async def generate_invite_url(
     return {
         "url": url,
         "permissions_value": perm_value,
-        "permissions": _describe_permissions(perm_value),
+        "permissions": describe_permissions(perm_value),
         "preset": preset_used,
     }

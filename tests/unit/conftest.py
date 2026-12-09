@@ -236,17 +236,6 @@ def mock_invite() -> MagicMock:
 
 
 @pytest.fixture
-def mock_ban_entry() -> MagicMock:
-    """Create a mocked Discord ban entry."""
-    ban = MagicMock(spec=discord.BanEntry)
-    ban.user = MagicMock()
-    ban.user.id = 333333333333333333
-    ban.user.name = "BannedUser"
-    ban.reason = "Test ban reason"
-    return ban
-
-
-@pytest.fixture
 def mock_emoji() -> MagicMock:
     """Create a mocked Discord custom emoji."""
     emoji = MagicMock(spec=discord.Emoji)
@@ -262,44 +251,3 @@ def mock_emoji() -> MagicMock:
     emoji.delete = AsyncMock()
 
     return emoji
-
-
-@pytest.fixture
-def mock_audit_log_entry() -> MagicMock:
-    """Create a mocked Discord audit log entry."""
-    entry = MagicMock(spec=discord.AuditLogEntry)
-    entry.id = 111111111111111111
-    entry.action = MagicMock()
-    entry.action.value = 20  # MEMBER_KICK
-    entry.action.name = "kick"
-    entry.user = MagicMock()
-    entry.user.id = 123456789012345678
-    entry.user.name = "TestBot"
-    entry.target = MagicMock()
-    entry.target.id = 222222222222222222
-    entry.reason = "Test audit reason"
-    entry.created_at = datetime.now(UTC)
-    entry.before = None
-    entry.after = None
-
-    return entry
-
-
-def setup_mock_guild_fetch(mock_bot: MagicMock, mock_guild: MagicMock) -> None:
-    """Configure mock_bot to return mock_guild on fetch_guild."""
-    mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
-
-
-def setup_mock_channel_fetch(mock_bot: MagicMock, channel: MagicMock) -> None:
-    """Configure mock_bot to return channel on fetch_channel."""
-    mock_bot.fetch_channel = AsyncMock(return_value=channel)
-
-
-def setup_mock_member_fetch(mock_guild: MagicMock, mock_member: MagicMock) -> None:
-    """Configure mock_guild to return mock_member on fetch_member."""
-    mock_guild.fetch_member = AsyncMock(return_value=mock_member)
-
-
-def setup_mock_user_fetch(mock_bot: MagicMock, mock_user: MagicMock) -> None:
-    """Configure mock_bot to return mock_user on fetch_user."""
-    mock_bot.fetch_user = AsyncMock(return_value=mock_user)

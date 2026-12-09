@@ -11,7 +11,7 @@ import discord
 from discord.ext import commands
 
 from .client import fetch_guild_channels_raw, parse_id, require_messageable_channel
-from .handlers import PERMISSION_PRESETS, _describe_permissions
+from .permissions import PERMISSION_PRESETS, describe_permissions
 
 
 async def list_servers(client: commands.Bot) -> list[dict[str, Any]]:
@@ -79,7 +79,6 @@ async def list_roles(client: commands.Bot, server_id: str) -> list[dict[str, Any
             "color": str(role.color),
             "position": role.position,
             "mentionable": role.mentionable,
-            "member_count": len(role.members) if role.members else None,
         }
         for role in sorted(roles, key=lambda r: r.position, reverse=True)
     ]
@@ -218,7 +217,7 @@ async def audit_bot_permissions(client: commands.Bot, server_id: str) -> dict[st
         else:
             missing_bits = preset_value & ~perms.value
             satisfied = missing_bits == 0
-            missing = _describe_permissions(missing_bits)
+            missing = describe_permissions(missing_bits)
         preset_results[preset_name] = {
             "satisfied": satisfied,
             "missing": missing,
@@ -228,7 +227,7 @@ async def audit_bot_permissions(client: commands.Bot, server_id: str) -> dict[st
         "guild_id": str(guild.id),
         "guild_name": guild.name,
         "permissions_value": perms.value,
-        "permissions": _describe_permissions(perms.value),
+        "permissions": describe_permissions(perms.value),
         "is_admin": is_admin,
         "presets": preset_results,
     }

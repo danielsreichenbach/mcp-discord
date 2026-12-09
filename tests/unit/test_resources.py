@@ -245,12 +245,12 @@ class TestListRoles:
         # Sorted by position descending
         assert result[0]["name"] == "High"
         assert result[0]["position"] == 5
-        assert result[0]["member_count"] == 2
         assert result[1]["name"] == "Low"
         assert result[1]["position"] == 1
 
     @pytest.mark.asyncio
-    async def test_role_without_members(self):
+    async def test_role_without_member_count(self):
+        """Role member counts are omitted: fetch_guild returns no member cache."""
         client = MagicMock(spec=commands.Bot)
         guild = MagicMock()
 
@@ -261,13 +261,12 @@ class TestListRoles:
         role.color.__str__ = lambda self: "#000000"
         role.position = 0
         role.mentionable = False
-        role.members = None
 
         guild.fetch_roles = AsyncMock(return_value=[role])
         client.fetch_guild = AsyncMock(return_value=guild)
 
         result = await resources.list_roles(client, "999")
-        assert result[0]["member_count"] is None
+        assert "member_count" not in result[0]
 
     @pytest.mark.asyncio
     async def test_dict_keys(self):
@@ -287,7 +286,7 @@ class TestListRoles:
         client.fetch_guild = AsyncMock(return_value=guild)
 
         result = await resources.list_roles(client, "999")
-        expected_keys = {"id", "name", "color", "position", "mentionable", "member_count"}
+        expected_keys = {"id", "name", "color", "position", "mentionable"}
         assert set(result[0].keys()) == expected_keys
 
 

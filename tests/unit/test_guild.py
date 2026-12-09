@@ -16,7 +16,7 @@ class TestGetAuditLog:
     """Tests for get_audit_log handler."""
 
     @pytest.mark.asyncio
-    async def test_get_audit_log_success(self, mock_bot, mock_guild, mock_audit_log_entry):
+    async def test_get_audit_log_success(self, mock_bot, mock_guild):
         """Test retrieving audit log entries."""
         mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
 
@@ -45,6 +45,33 @@ class TestGetAuditLog:
         assert "entries" in result
         assert len(result["entries"]) == 1
         assert result["entries"][0]["action_type"] == 20
+
+    @pytest.mark.asyncio
+    async def test_get_audit_log_deletion_change(self, mock_bot, mock_guild):
+        """Deletion entries carry only ``before``; changes must still be reported."""
+        mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
+
+        entry = MagicMock()
+        entry.id = 111111111111111111
+        entry.action = MagicMock()
+        entry.action.value = 12  # CHANNEL_DELETE
+        entry.user = MagicMock()
+        entry.user.id = 123456789012345678
+        entry.user.name = "TestBot"
+        entry.target = None
+        entry.reason = None
+        entry.created_at = datetime.now(UTC)
+        entry.before = {"name": "old-channel"}
+        entry.after = None
+
+        async def async_audit_logs(**kwargs):
+            yield entry
+
+        mock_guild.audit_logs = MagicMock(return_value=async_audit_logs())
+
+        result = await handlers.get_audit_log(mock_bot, str(mock_guild.id))
+
+        assert result["entries"][0]["changes"] == [{"key": "name", "old": "old-channel", "new": None}]
 
     @pytest.mark.asyncio
     async def test_get_audit_log_with_user_filter(self, mock_bot, mock_guild):
@@ -168,6 +195,23 @@ class TestCreateEmoji:
         await handlers.create_emoji(
             mock_bot, str(mock_guild.id), name="restricted_emoji", image=image_data, roles=[str(mock_role.id)]
         )
+
+    @pytest.mark.asyncio
+    async def test_create_emoji_unknown_role_raises(self, mock_bot, mock_guild):
+        """Unknown role IDs must fail instead of being silently dropped."""
+        mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
+        mock_guild.fetch_roles = AsyncMock(return_value=[])
+
+        with pytest.raises(ValueError, match="Role 123 not found"):
+            await handlers.create_emoji(
+                mock_bot,
+                str(mock_guild.id),
+                name="restricted_emoji",
+                image="aGVsbG8=",
+                roles=["123"],
+            )
+
+        mock_guild.create_custom_emoji.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_create_emoji_invalid_name(self, mock_bot, mock_guild):

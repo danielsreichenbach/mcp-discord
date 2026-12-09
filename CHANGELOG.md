@@ -17,6 +17,22 @@ and this project adheres to [Conventional Commits](https://www.conventionalcommi
 
 - Setup now uses mise to provide `uv` and Python 3.14 (pinned in `.python-version`); run `mise install` then `uv sync`.
 - README and AGENTS.md updated to document both stdio and streamable-http transports.
+- Permission bits and presets moved to `permissions.py` and derived from `discord.Permissions` instead of hardcoded values.
+- `list_roles` no longer returns `member_count`; `fetch_guild` does not populate the member cache, so the field was always null.
+
+### Fixed
+
+- Permission presets used wrong bits: "Manage Roles" mapped to Manage Nicknames, "Manage Webhooks" mapped to Manage Roles, and "Moderate Members" mapped to Create Events. Generated "full" invites could not manage roles or time out members.
+- The "moderate" preset now includes Moderate Members.
+- Audit log entries with only `before` (deletions) or only `after` (creations) now report their changes.
+- `ban_member` and `unban_member` report the correct missing resource instead of blaming the server.
+- Message tools report a missing channel as "Channel or message not found" instead of naming a message.
+- `reorder_channels` rejects a `parent_id` that is not a category instead of ignoring it.
+- `create_emoji` rejects unknown role IDs instead of dropping them.
+- `_tool` converts any unmapped `discord.HTTPException` to `ToolError`.
+- `list_threads` includes announcement, forum, and media channels and private archived threads.
+- `bulk_delete_messages` passes message IDs to Discord instead of fetching each message first.
+- Dockerfile builds again: replaced the undefined `app` owner with a numeric UID, dropped the unused `/root/.local` copy, and added `.dockerignore`.
 
 ## [0.2.1] - 2026-09-02
 

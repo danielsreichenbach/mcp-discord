@@ -183,7 +183,7 @@ class TestListBans:
     """Tests for list_bans resource handler."""
 
     @pytest.mark.asyncio
-    async def test_list_bans_success(self, mock_bot, mock_guild, mock_ban_entry):
+    async def test_list_bans_success(self, mock_bot, mock_guild):
         """Test listing bans successfully."""
         # Setup
         mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)

@@ -110,13 +110,29 @@ async def mcp_session() -> AsyncGenerator[tuple[Client, MagicMock], None]:
 
     original_lifespan = production_mcp._lowlevel_server.lifespan
     production_mcp._lowlevel_server.lifespan = mock_lifespan
+    manager = Client(production_mcp, raise_exceptions=True)
     try:
-        async with Client(production_mcp, raise_exceptions=True) as session:
-            yield session, mock_bot
-    except (RuntimeError, anyio.get_cancelled_exc_class(), ExceptionGroup):
-        # Suppress teardown errors from anyio cancel scope / task group mismatch.
-        # This occurs because pytest-asyncio runs fixture teardown in a different
-        # task than setup, which conflicts with anyio's cancel scope tracking.
-        pass
-    finally:
+        session = await manager.__aenter__()
+    except BaseException:
         production_mcp._lowlevel_server.lifespan = original_lifespan
+        raise
+
+    body_error: BaseException | None = None
+    try:
+        yield session, mock_bot
+    except BaseException as exc:
+        body_error = exc
+        raise
+    finally:
+        try:
+            if body_error is None:
+                await manager.__aexit__(None, None, None)
+            else:
+                await manager.__aexit__(type(body_error), body_error, body_error.__traceback__)
+        except (RuntimeError, anyio.get_cancelled_exc_class(), ExceptionGroup):
+            # pytest-asyncio can run fixture teardown in a different task than
+            # setup, which trips anyio cancel-scope bookkeeping. Suppress only
+            # teardown failures; test-body errors were already re-raised.
+            pass
+        finally:
+            production_mcp._lowlevel_server.lifespan = original_lifespan

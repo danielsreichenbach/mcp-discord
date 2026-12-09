@@ -151,4 +151,4 @@ class TestCreateDiscordBot:
 
     def test_command_prefix(self):
         bot = create_discord_bot()
-        assert bot.command_prefix == "!"
+        assert bot.command_prefix is commands.when_mentioned
