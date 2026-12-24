@@ -387,7 +387,8 @@ async def create_voice_channel(
 ) -> dict[str, Any]:
     """Create a new voice channel.
 
-    bitrate: bits per second (8000-128000); user_limit: max users (0-99, 0 = unlimited)."""
+    bitrate: bits per second (8000-384000, max depends on server boost level);
+    user_limit: max users (0-99, 0 = unlimited)."""
     return await handlers.create_voice_channel(
         _get_bot(ctx).bot,
         server_id,

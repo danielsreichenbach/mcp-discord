@@ -51,6 +51,12 @@ class TestEditMessage:
         with pytest.raises(PermissionError, match="Missing permissions"):
             await handlers.edit_message(mock_bot, str(mock_text_channel.id), str(mock_message.id), "content")
 
+    @pytest.mark.asyncio
+    async def test_edit_message_content_too_long(self, mock_bot, mock_text_channel):
+        """Test editing a message with content over the 2000 character limit."""
+        with pytest.raises(ValueError, match="at most 2000 characters"):
+            await handlers.edit_message(mock_bot, str(mock_text_channel.id), "123", "x" * 2001)
+
 
 class TestDeleteMessage:
     """Tests for delete_message handler."""
@@ -116,6 +122,12 @@ class TestBulkDeleteMessages:
         with pytest.raises(ValueError, match="maximum 100 messages"):
             await handlers.bulk_delete_messages(mock_bot, str(mock_text_channel.id), message_ids)
 
+    @pytest.mark.asyncio
+    async def test_bulk_delete_messages_duplicate_ids(self, mock_bot, mock_text_channel):
+        """Test bulk delete with duplicate message IDs (rejected by the API)."""
+        with pytest.raises(ValueError, match="unique message IDs"):
+            await handlers.bulk_delete_messages(mock_bot, str(mock_text_channel.id), ["123", "123", "456"])
+
 
 class TestPinMessage:
     """Tests for pin_message handler."""
@@ -159,7 +171,7 @@ class TestListPinnedMessages:
     """Tests for list_pinned_messages handler."""
 
     @pytest.mark.asyncio
-    async def test_list_pinned_messages_success(self, mock_bot, mock_text_channel):
+    async def test_list_pinned_messages_success(self, mock_bot, mock_text_channel, async_iterable_factory):
         """Test listing pinned messages."""
         mock_bot.fetch_channel = AsyncMock(return_value=mock_text_channel)
 
@@ -170,21 +182,23 @@ class TestListPinnedMessages:
         pinned_msg.author.id = 222222222222222222
         pinned_msg.author.name = "TestUser"
         pinned_msg.created_at = datetime.now(UTC)
+        pinned_msg.pinned_at = datetime.now(UTC)
         pinned_msg.jump_url = "https://discord.com/channels/1/2/888888888888888888"
 
-        mock_text_channel.pins = AsyncMock(return_value=[pinned_msg])
+        mock_text_channel.pins = MagicMock(return_value=async_iterable_factory([pinned_msg]))
 
         result = await handlers.list_pinned_messages(mock_bot, str(mock_text_channel.id))
 
         assert len(result) == 1
         assert result[0]["message_id"] == str(pinned_msg.id)
         assert result[0]["content"] == "Pinned message"
+        assert result[0]["pinned_at"] == pinned_msg.pinned_at.isoformat()
 
     @pytest.mark.asyncio
-    async def test_list_pinned_messages_empty(self, mock_bot, mock_text_channel):
+    async def test_list_pinned_messages_empty(self, mock_bot, mock_text_channel, async_iterable_factory):
         """Test listing pinned messages when none exist."""
         mock_bot.fetch_channel = AsyncMock(return_value=mock_text_channel)
-        mock_text_channel.pins = AsyncMock(return_value=[])
+        mock_text_channel.pins = MagicMock(return_value=async_iterable_factory([]))
 
         result = await handlers.list_pinned_messages(mock_bot, str(mock_text_channel.id))
 

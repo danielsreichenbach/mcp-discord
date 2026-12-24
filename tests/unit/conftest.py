@@ -8,6 +8,28 @@ import pytest
 from discord.ext import commands
 
 
+class _AsyncIterable:
+    """Wraps a list as an async iterator, mimicking discord.py's pins() result."""
+
+    def __init__(self, items):
+        self._items = iter(items)
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        try:
+            return next(self._items)
+        except StopIteration:
+            raise StopAsyncIteration from None
+
+
+@pytest.fixture
+def async_iterable_factory():
+    """Factory wrapping a list as an async iterator (for pins() mocks)."""
+    return _AsyncIterable
+
+
 @pytest.fixture
 def mock_bot() -> MagicMock:
     """Create a mocked Discord bot instance."""
@@ -133,7 +155,7 @@ def mock_text_channel() -> MagicMock:
     channel.delete = AsyncMock()
     channel.create_invite = AsyncMock()
     channel.invites = AsyncMock()
-    channel.pins = AsyncMock()
+    channel.pins = MagicMock(return_value=_AsyncIterable([]))
     channel.delete_messages = AsyncMock()
 
     return channel

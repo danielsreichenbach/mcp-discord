@@ -409,6 +409,16 @@ class TestReadMessages:
         assert captured["after"].id == 67890
 
     @pytest.mark.asyncio
+    async def test_before_and_after_mutually_exclusive(self):
+        """The Discord API accepts only one of before/after per request."""
+        client = MagicMock(spec=commands.Bot)
+
+        with pytest.raises(ValueError, match="mutually exclusive"):
+            await resources.read_messages(client, "555", before="12345", after="67890")
+
+        client.fetch_channel.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_oldest_first_parameter(self):
         client = MagicMock(spec=commands.Bot)
         channel = MagicMock(spec=discord.TextChannel)

@@ -102,6 +102,8 @@ async def read_messages(
         after: Message ID — fetch messages newer than this.
         oldest_first: Return messages in chronological order.
     """
+    if before is not None and after is not None:
+        raise ValueError("before and after are mutually exclusive")
     channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
     messageable = require_messageable_channel(channel, channel_id)
     actual_limit = min(limit, 100)

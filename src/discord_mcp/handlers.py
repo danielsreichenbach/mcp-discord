@@ -22,8 +22,16 @@ UNSET = object()
 """Sentinel value used to distinguish 'not provided' from None."""
 
 
+def _require_channel_name(name: str) -> None:
+    """Validate a channel name against Discord's 1-100 character limit."""
+    if not 1 <= len(name) <= 100:
+        raise ValueError("channel name must be between 1 and 100 characters")
+
+
 async def send_message(client: commands.Bot, channel_id: str, content: str) -> dict[str, Any]:
     """Send a message to a specific channel."""
+    if len(content) > 2000:
+        raise ValueError("message content must be at most 2000 characters")
     channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
     text_channel = require_text_channel(channel, channel_id)
     message = await text_channel.send(content)
@@ -56,6 +64,7 @@ async def create_text_channel(
     topic: str | None = None,
 ) -> dict[str, Any]:
     """Create a new text channel."""
+    _require_channel_name(name)
     guild = await client.fetch_guild(parse_id(server_id, "server_id"))
     category = None
     if category_id:
@@ -121,6 +130,8 @@ async def moderate_message(
     timeout_minutes: int | None = None,
 ) -> dict[str, Any]:
     """Delete a message and optionally timeout the user."""
+    if timeout_minutes is not None and timeout_minutes > 28 * 24 * 60:
+        raise ValueError("timeout_minutes must not exceed 40320 (28 days)")
     channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
     text_channel = require_text_channel(channel, channel_id)
     message = await text_channel.fetch_message(parse_id(message_id, "message_id"))
@@ -239,7 +250,9 @@ async def ban_member(
         raise ValueError(f"User {user_id} not found") from e
 
     try:
-        await guild.ban(user, reason=reason, delete_message_days=delete_message_days)
+        # The API field delete_message_days is deprecated; discord.py converts
+        # days to seconds internally but warns. Send seconds directly.
+        await guild.ban(user, reason=reason, delete_message_seconds=delete_message_days * 86400)
     except discord.Forbidden as e:
         raise PermissionError(f"Missing permissions to ban user: {e}") from e
     except discord.HTTPException as e:
@@ -382,6 +395,9 @@ async def edit_member(
 
         # Handle nickname changes
         if nick is not UNSET:
+            # Empty string is the documented clear-nickname sentinel.
+            if isinstance(nick, str) and len(nick) > 32:
+                raise ValueError("nickname must be at most 32 characters")
             edit_kwargs["nick"] = nick
             changes.append("nick")
 
@@ -396,9 +412,11 @@ async def edit_member(
                     timeout_dt = datetime.fromisoformat(timeout_until.replace("Z", "+00:00"))
                     if timeout_dt.tzinfo is None:
                         timeout_dt = timeout_dt.replace(tzinfo=UTC)
-                    edit_kwargs["timeout"] = timeout_dt
                 except ValueError as e:
                     raise ValueError(f"Invalid timeout_until format: {e}") from e
+                if timeout_dt - datetime.now(UTC) > timedelta(days=28):
+                    raise ValueError("timeout_until must end within 28 days")
+                edit_kwargs["timeout"] = timeout_dt
             changes.append("timeout_until")
 
         # Handle voice mute
@@ -775,6 +793,7 @@ async def edit_channel(
         changes: list[str] = []
 
         if name is not None:
+            _require_channel_name(name)
             edit_kwargs["name"] = name
             changes.append("name")
 
@@ -843,6 +862,7 @@ async def create_category(
         ValueError: If server not found
         PermissionError: If bot lacks permissions
     """
+    _require_channel_name(name)
     try:
         guild = await client.fetch_guild(parse_id(server_id, "server_id"))
 
@@ -882,7 +902,8 @@ async def create_voice_channel(
         server_id: Guild/server ID
         name: Voice channel name
         category_id: Parent category ID (optional)
-        bitrate: Bitrate in bits per second (8000-96000, VIP: 128000)
+        bitrate: Bitrate in bits per second (8000-384000; the accepted maximum
+            depends on the server's boost level)
         user_limit: Max users (0-99, 0 = unlimited)
         reason: Optional reason (shown in audit log)
 
@@ -893,6 +914,7 @@ async def create_voice_channel(
         ValueError: If server not found or invalid parameters
         PermissionError: If bot lacks permissions
     """
+    _require_channel_name(name)
     try:
         guild = await client.fetch_guild(parse_id(server_id, "server_id"))
 
@@ -906,7 +928,10 @@ async def create_voice_channel(
 
         if bitrate is not None:
             min_bitrate = 8000
-            max_bitrate = 128000  # VIP servers can have higher
+            # Highest documented cap (boost level 3 / VIP_REGIONS). The actual
+            # accepted maximum depends on the server's boost level; Discord
+            # rejects values above the tier's cap.
+            max_bitrate = 384000
             if bitrate < min_bitrate or bitrate > max_bitrate:
                 raise ValueError(f"bitrate must be between {min_bitrate} and {max_bitrate}")
             kwargs["bitrate"] = bitrate
@@ -1039,6 +1064,10 @@ async def create_invite(
         ValueError: If channel not found or not a guild channel
         PermissionError: If bot lacks permissions
     """
+    if max_age < 0 or max_age > 604800:
+        raise ValueError("max_age must be between 0 and 604800 seconds (7 days)")
+    if max_uses < 0 or max_uses > 100:
+        raise ValueError("max_uses must be between 0 and 100")
     try:
         channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
 
@@ -1248,6 +1277,8 @@ async def edit_message(
         ValueError: If channel or message not found
         PermissionError: If bot lacks permissions (can only edit own messages)
     """
+    if len(content) > 2000:
+        raise ValueError("message content must be at most 2000 characters")
     try:
         channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
 
@@ -1339,6 +1370,8 @@ async def bulk_delete_messages(
         raise ValueError("bulk_delete requires at least 2 messages")
     if len(message_ids) > 100:
         raise ValueError("bulk_delete can delete maximum 100 messages at once")
+    if len(set(message_ids)) != len(message_ids):
+        raise ValueError("bulk_delete requires unique message IDs")
 
     try:
         channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
@@ -1468,7 +1501,8 @@ async def list_pinned_messages(
         channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
 
         text_channel = require_text_channel(channel, channel_id)
-        pinned_messages = await text_channel.pins()
+        # pins() is an async iterator; the awaited list form is deprecated.
+        pinned_messages = [msg async for msg in text_channel.pins()]
 
         return [
             {
@@ -1477,6 +1511,7 @@ async def list_pinned_messages(
                 "author_id": str(msg.author.id),
                 "author_name": msg.author.name,
                 "created_at": msg.created_at.isoformat() if msg.created_at else None,
+                "pinned_at": msg.pinned_at.isoformat() if msg.pinned_at else None,
                 "url": msg.jump_url,
             }
             for msg in pinned_messages
@@ -1504,6 +1539,7 @@ AUDIT_LOG_ACTION_NAMES = {
     13: "CHANNEL_OVERWRITE_CREATE",
     14: "CHANNEL_OVERWRITE_UPDATE",
     15: "CHANNEL_OVERWRITE_DELETE",
+    16: "CHANNEL_POSITION_UPDATE",
     20: "MEMBER_KICK",
     21: "MEMBER_PRUNE",
     22: "MEMBER_BAN_ADD",
@@ -1516,6 +1552,7 @@ AUDIT_LOG_ACTION_NAMES = {
     30: "ROLE_CREATE",
     31: "ROLE_UPDATE",
     32: "ROLE_DELETE",
+    33: "ROLE_POSITION_UPDATE",
     40: "INVITE_CREATE",
     41: "INVITE_UPDATE",
     42: "INVITE_DELETE",
@@ -1525,10 +1562,10 @@ AUDIT_LOG_ACTION_NAMES = {
     60: "EMOJI_CREATE",
     61: "EMOJI_UPDATE",
     62: "EMOJI_DELETE",
-    70: "MESSAGE_DELETE",
-    71: "MESSAGE_BULK_DELETE",
-    72: "MESSAGE_PIN",
-    73: "MESSAGE_UNPIN",
+    72: "MESSAGE_DELETE",
+    73: "MESSAGE_BULK_DELETE",
+    74: "MESSAGE_PIN",
+    75: "MESSAGE_UNPIN",
     80: "INTEGRATION_CREATE",
     81: "INTEGRATION_UPDATE",
     82: "INTEGRATION_DELETE",
@@ -1544,7 +1581,28 @@ AUDIT_LOG_ACTION_NAMES = {
     110: "THREAD_CREATE",
     111: "THREAD_UPDATE",
     112: "THREAD_DELETE",
-    140: "APPLICATION_COMMAND_PERMISSION_UPDATE",
+    121: "APPLICATION_COMMAND_PERMISSION_UPDATE",
+    130: "SOUNDBOARD_SOUND_CREATE",
+    131: "SOUNDBOARD_SOUND_UPDATE",
+    132: "SOUNDBOARD_SOUND_DELETE",
+    140: "AUTO_MODERATION_RULE_CREATE",
+    141: "AUTO_MODERATION_RULE_UPDATE",
+    142: "AUTO_MODERATION_RULE_DELETE",
+    143: "AUTO_MODERATION_BLOCK_MESSAGE",
+    144: "AUTO_MODERATION_FLAG_TO_CHANNEL",
+    145: "AUTO_MODERATION_USER_COMMUNICATION_DISABLED",
+    146: "AUTO_MODERATION_QUARANTINE_USER",
+    150: "CREATOR_MONETIZATION_REQUEST_CREATED",
+    151: "CREATOR_MONETIZATION_TERMS_ACCEPTED",
+    163: "ONBOARDING_PROMPT_CREATE",
+    164: "ONBOARDING_PROMPT_UPDATE",
+    165: "ONBOARDING_PROMPT_DELETE",
+    166: "ONBOARDING_CREATE",
+    167: "ONBOARDING_UPDATE",
+    190: "HOME_SETTINGS_CREATE",
+    191: "HOME_SETTINGS_UPDATE",
+    192: "VOICE_CHANNEL_STATUS_CREATE",
+    193: "VOICE_CHANNEL_STATUS_DELETE",
 }
 
 
@@ -1768,6 +1826,9 @@ async def create_emoji(
             image_bytes = base64.b64decode(encoded)
         else:
             image_bytes = base64.b64decode(image)
+
+        if len(image_bytes) > 256 * 1024:
+            raise ValueError("emoji image must be at most 256 KiB")
 
         emoji = await guild.create_custom_emoji(
             name=name,

@@ -89,6 +89,22 @@ class TestCreateInvite:
         with pytest.raises(PermissionError, match="Missing permissions"):
             await handlers.create_invite(mock_bot, str(mock_text_channel.id))
 
+    @pytest.mark.asyncio
+    async def test_create_invite_max_age_too_large(self, mock_bot, mock_text_channel):
+        """Discord caps invite max_age at 604800 seconds (7 days)."""
+        with pytest.raises(ValueError, match="604800"):
+            await handlers.create_invite(mock_bot, str(mock_text_channel.id), max_age=604801)
+
+        mock_text_channel.create_invite.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_create_invite_max_uses_too_large(self, mock_bot, mock_text_channel):
+        """Discord caps invite max_uses at 100."""
+        with pytest.raises(ValueError, match="between 0 and 100"):
+            await handlers.create_invite(mock_bot, str(mock_text_channel.id), max_uses=101)
+
+        mock_text_channel.create_invite.assert_not_called()
+
 
 class TestListServerInvites:
     """Tests for list_server_invites handler."""

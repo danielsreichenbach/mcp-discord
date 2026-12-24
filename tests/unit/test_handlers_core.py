@@ -41,6 +41,13 @@ class TestSendMessage:
         with pytest.raises(ValueError, match="not a text channel"):
             await handlers.send_message(mock_bot, str(mock_voice_channel.id), "Hello")
 
+    @pytest.mark.asyncio
+    async def test_content_too_long(self, mock_bot, mock_text_channel):
+        with pytest.raises(ValueError, match="at most 2000 characters"):
+            await handlers.send_message(mock_bot, str(mock_text_channel.id), "x" * 2001)
+
+        mock_text_channel.send.assert_not_called()
+
 
 class TestAddRole:
     """Tests for add_role handler."""
@@ -177,6 +184,14 @@ class TestCreateTextChannel:
                 "new-channel",
                 category_id=str(mock_text_channel.id),
             )
+
+    @pytest.mark.asyncio
+    async def test_name_too_long(self, mock_bot, mock_guild):
+        """Discord channel names are limited to 100 characters."""
+        with pytest.raises(ValueError, match="between 1 and 100 characters"):
+            await handlers.create_text_channel(mock_bot, str(mock_guild.id), "x" * 101)
+
+        mock_guild.create_text_channel.assert_not_called()
 
 
 class TestDeleteChannel:
@@ -370,3 +385,17 @@ class TestModerateMessage:
         )
 
         assert result["timeout_applied"] is False
+
+    @pytest.mark.asyncio
+    async def test_timeout_minutes_beyond_28_days(self, mock_bot, mock_text_channel, mock_message):
+        """Discord rejects timeouts longer than 28 days (40320 minutes)."""
+        with pytest.raises(ValueError, match="40320"):
+            await handlers.moderate_message(
+                mock_bot,
+                str(mock_text_channel.id),
+                str(mock_message.id),
+                "spam",
+                timeout_minutes=40321,
+            )
+
+        mock_bot.fetch_channel.assert_not_called()

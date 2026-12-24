@@ -100,7 +100,7 @@ class TestBanMember:
         )
 
         # Verify
-        mock_guild.ban.assert_called_once_with(mock_member, reason="Test ban reason", delete_message_days=1)
+        mock_guild.ban.assert_called_once_with(mock_member, reason="Test ban reason", delete_message_seconds=86400)
         assert result["banned"] is True
         assert result["user_id"] == str(mock_member.id)
         assert result["user_name"] == mock_member.name
@@ -120,7 +120,7 @@ class TestBanMember:
         result = await handlers.ban_member(mock_bot, str(mock_guild.id), str(mock_user.id), reason="Ban by user ID")
 
         # Verify
-        mock_guild.ban.assert_called_once_with(mock_user, reason="Ban by user ID", delete_message_days=0)
+        mock_guild.ban.assert_called_once_with(mock_user, reason="Ban by user ID", delete_message_seconds=0)
         assert result["banned"] is True
 
     @pytest.mark.asyncio
@@ -132,7 +132,7 @@ class TestBanMember:
 
         result = await handlers.ban_member(mock_bot, str(mock_guild.id), str(mock_member.id))
 
-        mock_guild.ban.assert_called_once_with(mock_member, reason=None, delete_message_days=0)
+        mock_guild.ban.assert_called_once_with(mock_member, reason=None, delete_message_seconds=0)
         assert result["messages_deleted_days"] == 0
 
     @pytest.mark.asyncio
@@ -303,6 +303,35 @@ class TestEditMember:
         result = await handlers.edit_member(mock_bot, str(mock_guild.id), str(mock_member.id), deafen=True)
 
         assert "deafen" in result["changes"]
+
+    @pytest.mark.asyncio
+    async def test_edit_member_nickname_too_long(self, mock_bot, mock_guild, mock_member):
+        """Test setting a nickname over Discord's 32 character limit."""
+        mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
+        mock_guild.fetch_member = AsyncMock(return_value=mock_member)
+
+        with pytest.raises(ValueError, match="at most 32 characters"):
+            await handlers.edit_member(mock_bot, str(mock_guild.id), str(mock_member.id), nick="x" * 33)
+
+        mock_member.edit.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_edit_member_timeout_beyond_28_days(self, mock_bot, mock_guild, mock_member):
+        """Test timing out a member beyond Discord's 28 day maximum."""
+        mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
+        mock_guild.fetch_member = AsyncMock(return_value=mock_member)
+
+        timeout_until = datetime.now(UTC) + timedelta(days=29)
+
+        with pytest.raises(ValueError, match="within 28 days"):
+            await handlers.edit_member(
+                mock_bot,
+                str(mock_guild.id),
+                str(mock_member.id),
+                timeout_until=timeout_until.isoformat(),
+            )
+
+        mock_member.edit.assert_not_called()
 
 
 class TestRemoveTimeout:

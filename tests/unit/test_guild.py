@@ -3,6 +3,7 @@
 Tests for get_audit_log, list_emojis, create_emoji, and delete_emoji.
 """
 
+import base64
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
@@ -115,6 +116,35 @@ class TestGetAuditLog:
             await handlers.get_audit_log(mock_bot, str(mock_guild.id))
 
 
+class TestAuditLogActionNames:
+    """Guards AUDIT_LOG_ACTION_NAMES against drift from the Discord API."""
+
+    def test_message_event_values(self):
+        names = handlers.AUDIT_LOG_ACTION_NAMES
+        assert names[72] == "MESSAGE_DELETE"
+        assert names[73] == "MESSAGE_BULK_DELETE"
+        assert names[74] == "MESSAGE_PIN"
+        assert names[75] == "MESSAGE_UNPIN"
+
+    def test_retired_values_absent(self):
+        """Values 70 and 71 were retired; 72-75 now carry the message events."""
+        names = handlers.AUDIT_LOG_ACTION_NAMES
+        assert 70 not in names
+        assert 71 not in names
+
+    def test_newer_event_values(self):
+        names = handlers.AUDIT_LOG_ACTION_NAMES
+        assert names[16] == "CHANNEL_POSITION_UPDATE"
+        assert names[33] == "ROLE_POSITION_UPDATE"
+        assert names[121] == "APPLICATION_COMMAND_PERMISSION_UPDATE"
+        assert names[140] == "AUTO_MODERATION_RULE_CREATE"
+
+    def test_covers_discord_py_enum(self):
+        """Every action known to discord.py must have a name in the map."""
+        for action in discord.AuditLogAction:
+            assert action.value in handlers.AUDIT_LOG_ACTION_NAMES, action.name
+
+
 class TestListEmojis:
     """Tests for list_emojis handler."""
 
@@ -225,6 +255,22 @@ class TestCreateEmoji:
                 name="a",  # Too short
                 image="data:image/png;base64,xxx",
             )
+
+    @pytest.mark.asyncio
+    async def test_create_emoji_image_too_large(self, mock_bot, mock_guild):
+        """Discord rejects emoji images over 256 KiB."""
+        mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
+        oversized = base64.b64encode(b"x" * (256 * 1024 + 1)).decode()
+
+        with pytest.raises(ValueError, match="256 KiB"):
+            await handlers.create_emoji(
+                mock_bot,
+                str(mock_guild.id),
+                name="big_emoji",
+                image=f"data:image/png;base64,{oversized}",
+            )
+
+        mock_guild.create_custom_emoji.assert_not_called()
 
 
 class TestDeleteEmoji:

@@ -29,6 +29,16 @@ class TestEditChannel:
         assert "name" in result["changes"]
 
     @pytest.mark.asyncio
+    async def test_edit_channel_name_too_long(self, mock_bot, mock_text_channel):
+        """Discord channel names are limited to 100 characters."""
+        mock_bot.fetch_channel = AsyncMock(return_value=mock_text_channel)
+
+        with pytest.raises(ValueError, match="between 1 and 100 characters"):
+            await handlers.edit_channel(mock_bot, str(mock_text_channel.id), name="x" * 101)
+
+        mock_text_channel.edit.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_edit_channel_topic(self, mock_bot, mock_text_channel):
         """Test editing channel topic."""
         mock_bot.fetch_channel = AsyncMock(return_value=mock_text_channel)
@@ -127,6 +137,14 @@ class TestCreateCategory:
 
         assert result["category_id"] == str(mock_category.id)
 
+    @pytest.mark.asyncio
+    async def test_create_category_empty_name(self, mock_bot, mock_guild):
+        """Discord channel names must be 1-100 characters."""
+        with pytest.raises(ValueError, match="between 1 and 100 characters"):
+            await handlers.create_category(mock_bot, str(mock_guild.id), name="")
+
+        mock_guild.create_category.assert_not_called()
+
 
 class TestCreateVoiceChannel:
     """Tests for create_voice_channel handler."""
@@ -171,6 +189,21 @@ class TestCreateVoiceChannel:
                 name="Test Voice",
                 bitrate=1000,  # Too low
             )
+
+    @pytest.mark.asyncio
+    async def test_create_voice_channel_bitrate_too_high(self, mock_bot, mock_guild):
+        """Bitrate above Discord's highest documented cap (384000) is rejected."""
+        mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
+
+        with pytest.raises(ValueError, match="bitrate"):
+            await handlers.create_voice_channel(
+                mock_bot,
+                str(mock_guild.id),
+                name="Test Voice",
+                bitrate=400000,
+            )
+
+        mock_guild.create_voice_channel.assert_not_called()
 
 
 class TestReorderChannels:
