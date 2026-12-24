@@ -7,11 +7,14 @@ and this project adheres to [Conventional Commits](https://www.conventionalcommi
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
 ### Added
 
 - Streamable HTTP transport (`--transport streamable-http --host --port --path`), serving one Discord bot to multiple MCP clients over a single gateway connection. stdio remains the default.
 - PID-tagged Discord connection lifecycle logging (`on_ready`, `on_resumed`, `on_disconnect`, bot start, 30s ready timeout) to diagnose gateway flapping from concurrent stdio sessions sharing one bot token.
 - OpenCode remote (streamable-http) client configuration example in the README.
+- Input validation for every tool argument against documented Discord API limits: snowflake IDs (positive integers), audit log reasons (1-512 characters), channel topics (1024 characters), role names (1-100), role colors (0-0xFFFFFF), non-negative permission bitfields, message content (2000 characters), channel names (1-100), nicknames (32 characters), emoji images (256 KiB), invite `max_age` (0-604800) and `max_uses` (0-100), timeouts (28 days), reaction emoji format, and list limits (at least 1). Invalid values fail with a descriptive error before any API call.
 
 ### Changed
 
@@ -19,16 +22,24 @@ and this project adheres to [Conventional Commits](https://www.conventionalcommi
 - README and AGENTS.md updated to document both stdio and streamable-http transports.
 - Permission bits and presets moved to `permissions.py` and derived from `discord.Permissions` instead of hardcoded values.
 - `list_roles` no longer returns `member_count`; `fetch_guild` does not populate the member cache, so the field was always null.
+- `ban_member` uses the current `delete_message_seconds` API field instead of the deprecated `delete_message_days` (the tool parameter remains in days).
+- `list_pinned_messages` uses the current pin endpoint (async iterator) and includes `pinned_at`.
+- Voice channel bitrate ceiling raised to 384000; the accepted maximum depends on the server boost level. The `bitrate` documentation no longer claims 128000 is the VIP cap.
+- Dependencies updated: `mcp` 2.4.1, `discord.py` 2.7.1, `ruff` 0.17.8.
 
 ### Fixed
 
 - Permission presets used wrong bits: "Manage Roles" mapped to Manage Nicknames, "Manage Webhooks" mapped to Manage Roles, and "Moderate Members" mapped to Create Events. Generated "full" invites could not manage roles or time out members.
 - The "moderate" preset now includes Moderate Members.
+- Audit log action names corrected: message events are 72-75 (deletions were reported as pins; pins and unpins as unknown), app command permission updates are 121, and 140 is auto moderation rule creation. Missing event types added (16, 33, 130-132, 141-146, 150-151, 163-167, 190-193).
 - Audit log entries with only `before` (deletions) or only `after` (creations) now report their changes.
+- `get_audit_log` passes a Snowflake to the user filter instead of fetching the user first; an unknown user returns no entries instead of "Server not found".
+- `kick_member` and `edit_member` classify missing resources by Discord error code (10004 = unknown guild) instead of message text.
+- `moderate_message` rejects negative timeout minutes and maps NotFound, Forbidden, and HTTP errors like the other handlers.
 - `ban_member` and `unban_member` report the correct missing resource instead of blaming the server.
 - Message tools report a missing channel as "Channel or message not found" instead of naming a message.
 - `reorder_channels` rejects a `parent_id` that is not a category instead of ignoring it.
-- `create_emoji` rejects unknown role IDs instead of dropping them.
+- `create_emoji` rejects unknown role IDs instead of dropping them, and reports malformed data URIs and invalid base64 with descriptive errors.
 - `_tool` converts any unmapped `discord.HTTPException` to `ToolError`.
 - `list_threads` includes announcement, forum, and media channels and private archived threads.
 - `bulk_delete_messages` passes message IDs to Discord instead of fetching each message first.
