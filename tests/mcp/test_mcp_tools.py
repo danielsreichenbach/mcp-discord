@@ -319,6 +319,19 @@ class TestErrorHandling:
         assert "Invalid channel_id" in result.content[0].text
 
     @pytest.mark.asyncio
+    async def test_edit_member_timeout_zero_returns_error(self, mcp_session):
+        """Tool-level validation rejects timeout_minutes below 1."""
+        session, _ = mcp_session
+
+        result = await session.call_tool(
+            "edit_member",
+            {"server_id": "987654321098765432", "user_id": "222222222222222222", "timeout_minutes": 0},
+        )
+
+        assert result.is_error
+        assert "timeout_minutes" in result.content[0].text
+
+    @pytest.mark.asyncio
     async def test_permission_error_returns_error(self, mcp_session):
         session, mock_bot = mcp_session
         guild = mock_bot.fetch_guild.return_value

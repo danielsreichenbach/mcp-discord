@@ -226,6 +226,8 @@ async def edit_member(
     for nick to clear the nickname; use remove_timeout to clear a timeout."""
     timeout_until: str | None | object = UNSET
     if timeout_minutes is not None:
+        if timeout_minutes < 1:
+            raise ValueError("timeout_minutes must be at least 1; use remove_timeout to clear a timeout")
         timeout_until = (dt.datetime.now(dt.UTC) + dt.timedelta(minutes=timeout_minutes)).isoformat()
 
     return await handlers.edit_member(

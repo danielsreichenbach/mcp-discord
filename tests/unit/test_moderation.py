@@ -82,6 +82,14 @@ class TestKickMember:
         with pytest.raises(PermissionError, match="Missing permissions"):
             await handlers.kick_member(mock_bot, str(mock_guild.id), str(mock_member.id))
 
+    @pytest.mark.asyncio
+    async def test_kick_member_reason_too_long(self, mock_bot, mock_guild, mock_member):
+        """Audit log reasons are limited to 512 characters."""
+        with pytest.raises(ValueError, match="between 1 and 512"):
+            await handlers.kick_member(mock_bot, str(mock_guild.id), str(mock_member.id), reason="x" * 513)
+
+        mock_bot.fetch_guild.assert_not_called()
+
 
 class TestBanMember:
     """Tests for ban_member handler."""

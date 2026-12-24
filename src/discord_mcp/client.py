@@ -33,11 +33,18 @@ def create_discord_bot() -> commands.Bot:
 
 
 def parse_id(value: str, name: str) -> int:
-    """Convert a string argument to int with a descriptive error."""
+    """Convert a string argument to a positive int with a descriptive error.
+
+    Discord snowflakes are always positive, so non-positive values are
+    rejected here rather than sent to the API.
+    """
     try:
-        return int(value)
+        parsed = int(value)
     except (ValueError, TypeError):
         raise ValueError(f"Invalid {name}: {value!r} is not a valid ID")
+    if parsed <= 0:
+        raise ValueError(f"Invalid {name}: {value!r} is not a valid ID")
+    return parsed
 
 
 def require_text_channel(channel: object, channel_id: str) -> discord.TextChannel:

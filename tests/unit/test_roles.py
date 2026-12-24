@@ -94,6 +94,30 @@ class TestCreateRole:
         with pytest.raises(PermissionError, match="Missing permissions"):
             await handlers.create_role(mock_bot, str(mock_guild.id), name="Test Role")
 
+    @pytest.mark.asyncio
+    async def test_create_role_name_too_long(self, mock_bot, mock_guild):
+        """Role names are limited to 100 characters."""
+        with pytest.raises(ValueError, match="role name must be between 1 and 100"):
+            await handlers.create_role(mock_bot, str(mock_guild.id), name="x" * 101)
+
+        mock_guild.create_role.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_create_role_color_out_of_range(self, mock_bot, mock_guild):
+        """Role colors are 24-bit RGB integers."""
+        with pytest.raises(ValueError, match="RGB integer"):
+            await handlers.create_role(mock_bot, str(mock_guild.id), name="Test Role", color=0x1000000)
+
+        mock_guild.create_role.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_create_role_negative_permissions(self, mock_bot, mock_guild):
+        """Permission bitfields cannot be negative."""
+        with pytest.raises(ValueError, match="non-negative"):
+            await handlers.create_role(mock_bot, str(mock_guild.id), name="Test Role", permissions=-1)
+
+        mock_guild.create_role.assert_not_called()
+
 
 class TestEditRole:
     """Tests for edit_role handler."""
@@ -171,6 +195,39 @@ class TestEditRole:
 
         with pytest.raises(ValueError, match="Role.*not found"):
             await handlers.edit_role(mock_bot, str(mock_guild.id), "999999999999999999", name="Test")
+
+    @pytest.mark.asyncio
+    async def test_edit_role_name_too_long(self, mock_bot, mock_guild, mock_role):
+        """Role names are limited to 100 characters."""
+        mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
+        mock_guild.fetch_roles = AsyncMock(return_value=[mock_role])
+
+        with pytest.raises(ValueError, match="role name must be between 1 and 100"):
+            await handlers.edit_role(mock_bot, str(mock_guild.id), str(mock_role.id), name="x" * 101)
+
+        mock_role.edit.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_edit_role_color_out_of_range(self, mock_bot, mock_guild, mock_role):
+        """Role colors are 24-bit RGB integers."""
+        mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
+        mock_guild.fetch_roles = AsyncMock(return_value=[mock_role])
+
+        with pytest.raises(ValueError, match="RGB integer"):
+            await handlers.edit_role(mock_bot, str(mock_guild.id), str(mock_role.id), color=-1)
+
+        mock_role.edit.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_edit_role_negative_permissions(self, mock_bot, mock_guild, mock_role):
+        """Permission bitfields cannot be negative."""
+        mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
+        mock_guild.fetch_roles = AsyncMock(return_value=[mock_role])
+
+        with pytest.raises(ValueError, match="non-negative"):
+            await handlers.edit_role(mock_bot, str(mock_guild.id), str(mock_role.id), permissions=-5)
+
+        mock_role.edit.assert_not_called()
 
 
 class TestDeleteRole:

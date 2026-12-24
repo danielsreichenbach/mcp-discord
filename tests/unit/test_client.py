@@ -48,6 +48,15 @@ class TestParseId:
         with pytest.raises(ValueError, match="my_custom_name"):
             parse_id("bad", "my_custom_name")
 
+    def test_zero_raises(self):
+        """Snowflakes are positive; zero is not a valid ID."""
+        with pytest.raises(ValueError, match="Invalid guild_id"):
+            parse_id("0", "guild_id")
+
+    def test_negative_raises(self):
+        with pytest.raises(ValueError, match="Invalid user_id"):
+            parse_id("-12345", "user_id")
+
 
 class TestRequireTextChannel:
     """Tests for require_text_channel validator."""

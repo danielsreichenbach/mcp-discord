@@ -76,6 +76,15 @@ class TestGenerateInviteUrl:
         assert "permissions=8" in result["url"]
 
     @pytest.mark.asyncio
+    async def test_negative_permissions_raises(self):
+        client = MagicMock(spec=commands.Bot)
+        client.user = MagicMock()
+        client.user.id = 100
+
+        with pytest.raises(ValueError, match="non-negative"):
+            await handlers.generate_invite_url(client, permissions=-1)
+
+    @pytest.mark.asyncio
     async def test_unknown_preset_raises(self):
         client = MagicMock(spec=commands.Bot)
         client.user = MagicMock()

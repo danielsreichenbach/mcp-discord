@@ -125,6 +125,15 @@ class TestListMembers:
     """Tests for list_members resource."""
 
     @pytest.mark.asyncio
+    async def test_limit_below_one_raises(self):
+        client = MagicMock(spec=commands.Bot)
+
+        with pytest.raises(ValueError, match="at least 1"):
+            await resources.list_members(client, "555", limit=0)
+
+        client.fetch_guild.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_returns_members(self):
         client = MagicMock(spec=commands.Bot)
         guild = MagicMock()
@@ -325,6 +334,15 @@ def _channel_with_messages(spec, messages):
 
 class TestReadMessages:
     """Tests for read_messages resource."""
+
+    @pytest.mark.asyncio
+    async def test_limit_below_one_raises(self):
+        client = MagicMock(spec=commands.Bot)
+
+        with pytest.raises(ValueError, match="at least 1"):
+            await resources.read_messages(client, "555", limit=0)
+
+        client.fetch_channel.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_returns_messages(self):

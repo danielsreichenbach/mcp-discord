@@ -193,6 +193,14 @@ class TestCreateTextChannel:
 
         mock_guild.create_text_channel.assert_not_called()
 
+    @pytest.mark.asyncio
+    async def test_topic_too_long(self, mock_bot, mock_guild):
+        """Text channel topics are limited to 1024 characters."""
+        with pytest.raises(ValueError, match="at most 1024 characters"):
+            await handlers.create_text_channel(mock_bot, str(mock_guild.id), "ch", topic="x" * 1025)
+
+        mock_guild.create_text_channel.assert_not_called()
+
 
 class TestDeleteChannel:
     """Tests for delete_channel handler."""
@@ -399,3 +407,44 @@ class TestModerateMessage:
             )
 
         mock_bot.fetch_channel.assert_not_called()
+
+
+class TestValidationHelpers:
+    """Boundary tests for the shared input validators."""
+
+    def test_reason_none_allowed(self):
+        handlers._require_reason(None)
+
+    def test_reason_length_bounds(self):
+        handlers._require_reason("x")
+        handlers._require_reason("x" * 512)
+        with pytest.raises(ValueError, match="between 1 and 512"):
+            handlers._require_reason("")
+        with pytest.raises(ValueError, match="between 1 and 512"):
+            handlers._require_reason("x" * 513)
+
+    def test_emoji_unicode_allowed(self):
+        handlers._require_reaction_emoji("👍")
+
+    def test_emoji_custom_formats_allowed(self):
+        handlers._require_reaction_emoji("name:123456789012345678")
+        handlers._require_reaction_emoji("a:name:123456789012345678")
+        # discord.py strips <...> before sending; the animated form survives
+        # the strip as the valid "a:name:id" wire format.
+        handlers._require_reaction_emoji("<a:name:123456789012345678>")
+
+    def test_emoji_bracket_non_animated_rejected(self):
+        """'<:name:id>' strips to ':name:id' (leading colon), which the API rejects."""
+        with pytest.raises(ValueError, match="name:id"):
+            handlers._require_reaction_emoji("<:name:123456789012345678>")
+
+    def test_emoji_empty_rejected(self):
+        with pytest.raises(ValueError, match="must not be empty"):
+            handlers._require_reaction_emoji("")
+        with pytest.raises(ValueError, match="must not be empty"):
+            handlers._require_reaction_emoji("<>")
+
+    def test_emoji_malformed_rejected(self):
+        for bad in ("foo:bar", "name:notanumber", "name:", ":123", "a:name:notanumber"):
+            with pytest.raises(ValueError, match="name:id"):
+                handlers._require_reaction_emoji(bad)

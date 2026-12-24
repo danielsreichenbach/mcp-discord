@@ -52,6 +52,8 @@ async def get_channels(client: commands.Bot, server_id: str) -> list[dict[str, A
 
 async def list_members(client: commands.Bot, server_id: str, limit: int = 100) -> list[dict[str, Any]]:
     """Get a list of members in a server."""
+    if limit < 1:
+        raise ValueError("limit must be at least 1")
     guild = await client.fetch_guild(parse_id(server_id, "server_id"))
     actual_limit = min(limit, 1000)
     members = []
@@ -104,6 +106,8 @@ async def read_messages(
     """
     if before is not None and after is not None:
         raise ValueError("before and after are mutually exclusive")
+    if limit < 1:
+        raise ValueError("limit must be at least 1")
     channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
     messageable = require_messageable_channel(channel, channel_id)
     actual_limit = min(limit, 100)

@@ -28,6 +28,46 @@ def _require_channel_name(name: str) -> None:
         raise ValueError("channel name must be between 1 and 100 characters")
 
 
+def _require_role_name(name: str) -> None:
+    """Validate a role name against Discord's 100 character limit."""
+    if not 1 <= len(name) <= 100:
+        raise ValueError("role name must be between 1 and 100 characters")
+
+
+def _require_reason(reason: str | None) -> None:
+    """Validate an audit log reason against Discord's 1-512 character limit."""
+    if reason is not None and not 1 <= len(reason) <= 512:
+        raise ValueError("reason must be between 1 and 512 characters")
+
+
+def _require_topic(topic: str | None) -> None:
+    """Validate a channel topic against the 1024 character limit.
+
+    Forum and media channels allow 4096, but no tool creates or edits one.
+    """
+    if topic is not None and len(topic) > 1024:
+        raise ValueError("topic must be at most 1024 characters")
+
+
+_EMOJI_PATTERN = re.compile(r"^(?:a:)?[^:\s]+:\d+$")
+
+
+def _require_reaction_emoji(emoji: str) -> None:
+    """Validate a reaction emoji before it reaches the API.
+
+    Accepts unicode emoji, ``name:id``, and ``a:name:id``. Values wrapped
+    in ``<...>`` are stripped first, matching discord.py; note that the
+    non-animated bracketed form ``<:name:id>`` strips to ``:name:id`` with
+    a leading colon, which the API rejects, so it fails here instead.
+    Malformed values otherwise fail with a Discord 400.
+    """
+    cleaned = emoji.strip("<>")
+    if not cleaned:
+        raise ValueError("emoji must not be empty")
+    if ":" in cleaned and not _EMOJI_PATTERN.match(cleaned):
+        raise ValueError("custom emoji must use name:id or a:name:id with a numeric ID")
+
+
 async def send_message(client: commands.Bot, channel_id: str, content: str) -> dict[str, Any]:
     """Send a message to a specific channel."""
     if len(content) > 2000:
@@ -73,6 +113,7 @@ async def create_text_channel(
             raise ValueError(f"Channel {category_id} is not a category channel")
         category = cat_channel
 
+    _require_topic(topic)
     kwargs: dict[str, Any] = {"name": name, "reason": "Channel created via MCP"}
     if topic:
         kwargs["topic"] = topic
@@ -84,6 +125,7 @@ async def create_text_channel(
 
 async def delete_channel(client: commands.Bot, channel_id: str, reason: str | None = None) -> dict[str, Any]:
     """Delete a channel."""
+    _require_reason(reason)
     channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
     guild_channel = require_guild_channel(channel, channel_id)
     await guild_channel.delete(reason=reason or "Channel deleted via MCP")
@@ -92,6 +134,7 @@ async def delete_channel(client: commands.Bot, channel_id: str, reason: str | No
 
 async def add_reaction(client: commands.Bot, channel_id: str, message_id: str, emoji: str) -> dict[str, Any]:
     """Add a reaction to a message."""
+    _require_reaction_emoji(emoji)
     channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
     text_channel = require_text_channel(channel, channel_id)
     message = await text_channel.fetch_message(parse_id(message_id, "message_id"))
@@ -103,6 +146,8 @@ async def add_multiple_reactions(
     client: commands.Bot, channel_id: str, message_id: str, emojis: list[str]
 ) -> dict[str, Any]:
     """Add multiple reactions to a message."""
+    for emoji in emojis:
+        _require_reaction_emoji(emoji)
     channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
     text_channel = require_text_channel(channel, channel_id)
     message = await text_channel.fetch_message(parse_id(message_id, "message_id"))
@@ -113,6 +158,7 @@ async def add_multiple_reactions(
 
 async def remove_reaction(client: commands.Bot, channel_id: str, message_id: str, emoji: str) -> dict[str, Any]:
     """Remove a reaction from a message."""
+    _require_reaction_emoji(emoji)
     channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
     text_channel = require_text_channel(channel, channel_id)
     message = await text_channel.fetch_message(parse_id(message_id, "message_id"))
@@ -130,6 +176,7 @@ async def moderate_message(
     timeout_minutes: int | None = None,
 ) -> dict[str, Any]:
     """Delete a message and optionally timeout the user."""
+    _require_reason(reason)
     if timeout_minutes is not None and timeout_minutes > 28 * 24 * 60:
         raise ValueError("timeout_minutes must not exceed 40320 (28 days)")
     channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
@@ -183,6 +230,7 @@ async def kick_member(
         ValueError: If server or member not found
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     try:
         guild = await client.fetch_guild(parse_id(server_id, "server_id"))
 
@@ -230,6 +278,7 @@ async def ban_member(
         ValueError: If server not found or invalid delete_message_days
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     if delete_message_days < 0 or delete_message_days > 7:
         raise ValueError("delete_message_days must be between 0 and 7")
 
@@ -288,6 +337,7 @@ async def unban_member(
         ValueError: If server not found or user not banned
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     user_id_int = parse_id(user_id, "user_id")
 
     try:
@@ -385,6 +435,7 @@ async def edit_member(
         ValueError: If server/member not found or invalid datetime
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     try:
         guild = await client.fetch_guild(parse_id(server_id, "server_id"))
 
@@ -472,6 +523,7 @@ async def remove_timeout(
         ValueError: If server/member not found
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     result = await edit_member(
         client=client,
         server_id=server_id,
@@ -522,6 +574,8 @@ async def create_role(
         ValueError: If server not found
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
+    _require_role_name(name)
     try:
         guild = await client.fetch_guild(parse_id(server_id, "server_id"))
 
@@ -532,9 +586,13 @@ async def create_role(
         }
 
         if permissions is not None:
+            if permissions < 0:
+                raise ValueError("permissions must be a non-negative bitwise value")
             kwargs["permissions"] = discord.Permissions(permissions)
 
         if color is not None:
+            if not 0 <= color <= 0xFFFFFF:
+                raise ValueError("color must be an RGB integer between 0 and 16777215")
             kwargs["colour"] = discord.Colour(color)
 
         role = await guild.create_role(**kwargs, reason=reason)
@@ -588,6 +646,7 @@ async def edit_role(
         ValueError: If server or role not found
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     try:
         guild = await client.fetch_guild(parse_id(server_id, "server_id"))
 
@@ -597,14 +656,19 @@ async def edit_role(
         changes: list[str] = []
 
         if name is not None:
+            _require_role_name(name)
             edit_kwargs["name"] = name
             changes.append("name")
 
         if permissions is not None:
+            if permissions < 0:
+                raise ValueError("permissions must be a non-negative bitwise value")
             edit_kwargs["permissions"] = discord.Permissions(permissions)
             changes.append("permissions")
 
         if color is not None:
+            if not 0 <= color <= 0xFFFFFF:
+                raise ValueError("color must be an RGB integer between 0 and 16777215")
             edit_kwargs["colour"] = discord.Colour(color)
             changes.append("color")
 
@@ -658,6 +722,7 @@ async def delete_role(
         ValueError: If server or role not found
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     try:
         guild = await client.fetch_guild(parse_id(server_id, "server_id"))
 
@@ -709,6 +774,7 @@ async def reorder_roles(
         ValueError: If server not found or invalid position data
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     try:
         guild = await client.fetch_guild(parse_id(server_id, "server_id"))
 
@@ -783,6 +849,7 @@ async def edit_channel(
         ValueError: If channel not found or invalid parameters
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     try:
         channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
 
@@ -798,6 +865,7 @@ async def edit_channel(
             changes.append("name")
 
         if topic is not None:
+            _require_topic(topic)
             if not isinstance(channel, discord.TextChannel):
                 raise ValueError("topic can only be set for text channels")
             edit_kwargs["topic"] = topic
@@ -862,6 +930,7 @@ async def create_category(
         ValueError: If server not found
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     _require_channel_name(name)
     try:
         guild = await client.fetch_guild(parse_id(server_id, "server_id"))
@@ -914,6 +983,7 @@ async def create_voice_channel(
         ValueError: If server not found or invalid parameters
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     _require_channel_name(name)
     try:
         guild = await client.fetch_guild(parse_id(server_id, "server_id"))
@@ -989,6 +1059,7 @@ async def reorder_channels(
         ValueError: If server not found or invalid position data
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     try:
         await client.fetch_guild(parse_id(server_id, "server_id"))  # validate server exists
 
@@ -1064,6 +1135,7 @@ async def create_invite(
         ValueError: If channel not found or not a guild channel
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     if max_age < 0 or max_age > 604800:
         raise ValueError("max_age must be between 0 and 604800 seconds (7 days)")
     if max_uses < 0 or max_uses > 100:
@@ -1233,6 +1305,7 @@ async def delete_invite(
         ValueError: If invite not found
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     try:
         invite = await client.fetch_invite(invite_code)
 
@@ -1366,6 +1439,7 @@ async def bulk_delete_messages(
         ValueError: If channel not found or invalid message count
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     if len(message_ids) < 2:
         raise ValueError("bulk_delete requires at least 2 messages")
     if len(message_ids) > 100:
@@ -1415,6 +1489,7 @@ async def pin_message(
         ValueError: If channel or message not found
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     try:
         channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
 
@@ -1458,6 +1533,7 @@ async def unpin_message(
         ValueError: If channel or message not found
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     try:
         channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
 
@@ -1797,6 +1873,7 @@ async def create_emoji(
         ValueError: If server not found or invalid parameters
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     # Validate name
     if len(name) < 2 or len(name) > 32:
         raise ValueError("Emoji name must be between 2 and 32 characters")
@@ -1874,6 +1951,7 @@ async def delete_emoji(
         ValueError: If server or emoji not found
         PermissionError: If bot lacks permissions
     """
+    _require_reason(reason)
     try:
         guild = await client.fetch_guild(parse_id(server_id, "server_id"))
 
@@ -2011,6 +2089,8 @@ async def generate_invite_url(
 
     # Resolve permission value
     if permissions is not None:
+        if permissions < 0:
+            raise ValueError("permissions must be a non-negative bitwise value")
         perm_value = permissions
         preset_used = None
     elif preset is not None:
