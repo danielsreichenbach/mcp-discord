@@ -7,6 +7,7 @@ All functions take the Discord client as the first argument.
 from __future__ import annotations
 
 import base64
+import binascii
 import os
 import re
 from datetime import UTC, datetime, timedelta
@@ -177,31 +178,41 @@ async def moderate_message(
 ) -> dict[str, Any]:
     """Delete a message and optionally timeout the user."""
     _require_reason(reason)
-    if timeout_minutes is not None and timeout_minutes > 28 * 24 * 60:
-        raise ValueError("timeout_minutes must not exceed 40320 (28 days)")
-    channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
-    text_channel = require_text_channel(channel, channel_id)
-    message = await text_channel.fetch_message(parse_id(message_id, "message_id"))
+    if timeout_minutes is not None:
+        if timeout_minutes < 0:
+            raise ValueError("timeout_minutes must not be negative")
+        if timeout_minutes > 28 * 24 * 60:
+            raise ValueError("timeout_minutes must not exceed 40320 (28 days)")
+    try:
+        channel = await client.fetch_channel(parse_id(channel_id, "channel_id"))
+        text_channel = require_text_channel(channel, channel_id)
+        message = await text_channel.fetch_message(parse_id(message_id, "message_id"))
 
-    timeout_applied = False
-    timeout_duration = 0
-    if timeout_minutes and timeout_minutes > 0:
-        guild = text_channel.guild
-        try:
-            member = await guild.fetch_member(message.author.id)
-            duration = discord.utils.utcnow() + timedelta(minutes=timeout_minutes)
-            await member.timeout(duration, reason=reason)
+        timeout_applied = False
+        timeout_duration = 0
+        if timeout_minutes:
+            guild = text_channel.guild
+            try:
+                member = await guild.fetch_member(message.author.id)
+                duration = discord.utils.utcnow() + timedelta(minutes=timeout_minutes)
+                await member.timeout(duration, reason=reason)
+            except discord.NotFound:
+                raise ValueError(f"Cannot timeout user {message.author.id}: member not found in guild")
             timeout_applied = True
             timeout_duration = timeout_minutes
-        except discord.NotFound:
-            raise ValueError(f"Cannot timeout user {message.author.id}: member not found in guild")
 
-    await message.delete()
-    return {
-        "deleted": True,
-        "timeout_applied": timeout_applied,
-        "timeout_minutes": timeout_duration if timeout_applied else None,
-    }
+        await message.delete()
+        return {
+            "deleted": True,
+            "timeout_applied": timeout_applied,
+            "timeout_minutes": timeout_duration if timeout_applied else None,
+        }
+    except discord.NotFound as e:
+        raise ValueError("Channel or message not found") from e
+    except discord.Forbidden as e:
+        raise PermissionError(f"Missing permissions to moderate message: {e}") from e
+    except discord.HTTPException as e:
+        raise RuntimeError(f"Discord API error: {e}") from e
 
 
 # ============================================================================
@@ -246,7 +257,8 @@ async def kick_member(
         }
 
     except discord.NotFound as e:
-        if "guild" in str(e).lower() or "server" in str(e).lower():
+        # Error code 10004 = Unknown Guild; anything else is the member lookup.
+        if e.code == 10004:
             raise ValueError(f"Server {server_id} not found") from e
         raise ValueError(f"Member {user_id} not found") from e
     except discord.Forbidden as e:
@@ -491,7 +503,8 @@ async def edit_member(
         }
 
     except discord.NotFound as e:
-        if "guild" in str(e).lower() or "server" in str(e).lower():
+        # Error code 10004 = Unknown Guild; anything else is the member lookup.
+        if e.code == 10004:
             raise ValueError(f"Server {server_id} not found") from e
         raise ValueError(f"Member {user_id} not found") from e
     except discord.Forbidden as e:
@@ -1215,9 +1228,7 @@ async def list_server_invites(
                     "max_age": invite.max_age,
                     "temporary": invite.temporary,
                     "created_at": (invite.created_at.isoformat() if invite.created_at else None),
-                    "expires_at": (
-                        invite.expires_at.isoformat() if hasattr(invite, "expires_at") and invite.expires_at else None
-                    ),
+                    "expires_at": invite.expires_at.isoformat() if invite.expires_at else None,
                 }
             )
         return result
@@ -1717,7 +1728,9 @@ async def get_audit_log(
         kwargs: dict[str, Any] = {"limit": limit + 1}
 
         if user_id is not None:
-            kwargs["user"] = await client.fetch_user(parse_id(user_id, "user_id"))
+            # discord.py accepts any Snowflake here; fetching the user first
+            # would add an API call and misreport its 404 as "Server not found".
+            kwargs["user"] = discord.Object(id=parse_id(user_id, "user_id"))
 
         if action_type is not None:
             kwargs["action"] = discord.AuditLogAction(action_type)
@@ -1896,13 +1909,18 @@ async def create_emoji(
                 role_objects.append(role)
 
         # Convert base64 data URI to bytes
-        image_bytes: bytes
         if image.startswith("data:"):
             # Strip data URI prefix (e.g. "data:image/png;base64,...")
-            _, encoded = image.split(",", 1)
-            image_bytes = base64.b64decode(encoded)
+            _, sep, encoded = image.partition(",")
+            if not sep:
+                raise ValueError("data URI must contain a comma followed by base64 data")
         else:
-            image_bytes = base64.b64decode(image)
+            encoded = image
+        try:
+            # Drop whitespace (line-wrapped base64) and validate strictly.
+            image_bytes = base64.b64decode("".join(encoded.split()), validate=True)
+        except binascii.Error as e:
+            raise ValueError(f"Invalid base64 image data: {e}") from e
 
         if len(image_bytes) > 256 * 1024:
             raise ValueError("emoji image must be at most 256 KiB")

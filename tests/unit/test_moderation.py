@@ -58,7 +58,9 @@ class TestKickMember:
     @pytest.mark.asyncio
     async def test_kick_member_server_not_found(self, mock_bot):
         """Test kick with server that doesn't exist."""
-        mock_bot.fetch_guild = AsyncMock(side_effect=discord.NotFound(MagicMock(), "Guild not found"))
+        mock_bot.fetch_guild = AsyncMock(
+            side_effect=discord.NotFound(MagicMock(), {"code": 10004, "message": "Unknown Guild"})
+        )
 
         with pytest.raises(ValueError, match="Server.*not found"):
             await handlers.kick_member(mock_bot, "999999999999999999", "123456789012345678")
@@ -67,7 +69,9 @@ class TestKickMember:
     async def test_kick_member_invalid_user_id(self, mock_bot, mock_guild):
         """Test kick with user that doesn't exist."""
         mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
-        mock_guild.fetch_member = AsyncMock(side_effect=discord.NotFound(MagicMock(), "Member not found"))
+        mock_guild.fetch_member = AsyncMock(
+            side_effect=discord.NotFound(MagicMock(), {"code": 10007, "message": "Unknown Member"})
+        )
 
         with pytest.raises(ValueError, match="Member.*not found"):
             await handlers.kick_member(mock_bot, str(mock_guild.id), "999999999999999999")
@@ -340,6 +344,27 @@ class TestEditMember:
             )
 
         mock_member.edit.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_edit_member_server_not_found(self, mock_bot):
+        """Error code 10004 (Unknown Guild) maps to a server-not-found message."""
+        mock_bot.fetch_guild = AsyncMock(
+            side_effect=discord.NotFound(MagicMock(), {"code": 10004, "message": "Unknown Guild"})
+        )
+
+        with pytest.raises(ValueError, match="Server.*not found"):
+            await handlers.edit_member(mock_bot, "999999999999999999", "123456789012345678", nick="New")
+
+    @pytest.mark.asyncio
+    async def test_edit_member_member_not_found(self, mock_bot, mock_guild):
+        """Other NotFound codes are reported as the member lookup failing."""
+        mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
+        mock_guild.fetch_member = AsyncMock(
+            side_effect=discord.NotFound(MagicMock(), {"code": 10007, "message": "Unknown Member"})
+        )
+
+        with pytest.raises(ValueError, match="Member.*not found"):
+            await handlers.edit_member(mock_bot, str(mock_guild.id), "999999999999999999", nick="New")
 
 
 class TestRemoveTimeout:

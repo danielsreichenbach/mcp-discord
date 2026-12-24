@@ -76,9 +76,8 @@ class TestGetAuditLog:
 
     @pytest.mark.asyncio
     async def test_get_audit_log_with_user_filter(self, mock_bot, mock_guild):
-        """Test audit log with user filter."""
+        """Test audit log with user filter passes a Snowflake without fetching the user."""
         mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
-        mock_bot.fetch_user = AsyncMock(return_value=MagicMock())
 
         entry = MagicMock()
         entry.id = 111111111111111111
@@ -94,10 +93,13 @@ class TestGetAuditLog:
         entry.before = None
         entry.after = None
 
+        captured = {}
+
         async def async_audit_logs(**kwargs):
+            captured.update(kwargs)
             yield entry
 
-        mock_guild.audit_logs = MagicMock(return_value=async_audit_logs())
+        mock_guild.audit_logs = MagicMock(side_effect=async_audit_logs)
 
         await handlers.get_audit_log(
             mock_bot,
@@ -105,6 +107,10 @@ class TestGetAuditLog:
             user_id="123456789012345678",
             limit=10,
         )
+
+        assert captured["user"].id == 123456789012345678
+        assert captured["limit"] == 11
+        mock_bot.fetch_user.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_get_audit_log_forbidden(self, mock_bot, mock_guild):
@@ -268,6 +274,28 @@ class TestCreateEmoji:
                 str(mock_guild.id),
                 name="big_emoji",
                 image=f"data:image/png;base64,{oversized}",
+            )
+
+        mock_guild.create_custom_emoji.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_create_emoji_data_uri_without_comma(self, mock_bot, mock_guild):
+        """Malformed data URIs fail with a descriptive error, not an unpack error."""
+        mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
+
+        with pytest.raises(ValueError, match="comma"):
+            await handlers.create_emoji(mock_bot, str(mock_guild.id), name="bad_emoji", image="data:image/png;base64")
+
+        mock_guild.create_custom_emoji.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_create_emoji_invalid_base64(self, mock_bot, mock_guild):
+        """Invalid base64 is rejected before hitting the API."""
+        mock_bot.fetch_guild = AsyncMock(return_value=mock_guild)
+
+        with pytest.raises(ValueError, match="Invalid base64"):
+            await handlers.create_emoji(
+                mock_bot, str(mock_guild.id), name="bad_emoji", image="data:image/png;base64,!!!"
             )
 
         mock_guild.create_custom_emoji.assert_not_called()

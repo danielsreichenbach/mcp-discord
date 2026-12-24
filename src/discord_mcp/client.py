@@ -1,6 +1,8 @@
 """Discord client setup and utility functions."""
 
+import asyncio
 import logging
+import os
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -41,7 +43,7 @@ def parse_id(value: str, name: str) -> int:
     try:
         parsed = int(value)
     except (ValueError, TypeError):
-        raise ValueError(f"Invalid {name}: {value!r} is not a valid ID")
+        parsed = 0
     if parsed <= 0:
         raise ValueError(f"Invalid {name}: {value!r} is not a valid ID")
     return parsed
@@ -131,9 +133,6 @@ class DiscordContext:
 @asynccontextmanager
 async def discord_lifespan(_server: MCPServer) -> AsyncIterator[DiscordContext]:
     """Lifespan context manager for Discord bot lifecycle."""
-    import asyncio
-    import os
-
     token = os.getenv("DISCORD_TOKEN")
     if not token:
         raise ValueError("DISCORD_TOKEN environment variable is required")

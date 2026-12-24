@@ -408,6 +408,36 @@ class TestModerateMessage:
 
         mock_bot.fetch_channel.assert_not_called()
 
+    @pytest.mark.asyncio
+    async def test_negative_timeout_minutes_rejected(self, mock_bot, mock_text_channel, mock_message):
+        with pytest.raises(ValueError, match="not be negative"):
+            await handlers.moderate_message(
+                mock_bot,
+                str(mock_text_channel.id),
+                str(mock_message.id),
+                "spam",
+                timeout_minutes=-5,
+            )
+
+        mock_bot.fetch_channel.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_forbidden_maps_to_permission_error(self, mock_bot, mock_text_channel, mock_message):
+        mock_bot.fetch_channel = AsyncMock(return_value=mock_text_channel)
+        mock_text_channel.fetch_message = AsyncMock(return_value=mock_message)
+        mock_message.delete = AsyncMock(side_effect=discord.Forbidden(MagicMock(), "Missing permissions"))
+
+        with pytest.raises(PermissionError, match="Missing permissions"):
+            await handlers.moderate_message(mock_bot, str(mock_text_channel.id), str(mock_message.id), "spam")
+
+    @pytest.mark.asyncio
+    async def test_channel_or_message_not_found(self, mock_bot, mock_text_channel):
+        mock_bot.fetch_channel = AsyncMock(return_value=mock_text_channel)
+        mock_text_channel.fetch_message = AsyncMock(side_effect=discord.NotFound(MagicMock(), "Unknown Message"))
+
+        with pytest.raises(ValueError, match="Channel or message not found"):
+            await handlers.moderate_message(mock_bot, str(mock_text_channel.id), "123", "spam")
+
 
 class TestValidationHelpers:
     """Boundary tests for the shared input validators."""
